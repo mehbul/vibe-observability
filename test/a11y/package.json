@@ -1,0 +1,7 @@
+{
+  "name": "vibe-accessibility-checks",
+  "private": true,
+  "devDependencies": {
+    "axe-core": "4.10.3"
+  }
+}

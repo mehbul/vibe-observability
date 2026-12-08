@@ -28,6 +28,7 @@ Use the Node version in `.node-version`. Open `http://127.0.0.1:3000` while the 
 npm ci --prefix agent --ignore-scripts --no-audit --no-fund
 node agent/test.mjs
 npm ci --prefix cloudflare --ignore-scripts --no-audit --no-fund
+npm ci --prefix test/a11y --ignore-scripts --no-audit --no-fund
 python3 -m venv /tmp/vibe-qa
 /tmp/vibe-qa/bin/pip install --only-binary=:all: -r test/requirements.txt
 /tmp/vibe-qa/bin/python test/browser_smoke.py
@@ -52,7 +53,7 @@ The GitHub-hosted PR and branch workflows passed the full suite at `a3cdebe`. A 
 
 Run `node --test test/recovery.test.js` on Node 24.22.3. The test starts the production SQLite entry point, sends two synthetic failures across releases, takes a backup with a live WAL, and restores to a fresh database. It checks that the original and restored evidence and export match, credentials stay separate, a retried event deduplicates, and new writes survive restart. A second test checks rejection of corrupt input and destinations that already contain a database or sidecar. Both run with `npm test`.
 
-Snapshot and restore usage is documented in the [operations guide](operations.md). D1 recovery still requires a separate staging restore.
+Snapshot and restore usage is documented in the [operations guide](operations.md). Remote D1 recovery still requires a separate staging restore.
 
 ## Incident catalog checkpoint
 
@@ -61,6 +62,10 @@ Run `node --test test/catalog.test.js`, `node agent/test.mjs`, `python3 test/bro
 ## Investigation checkpoint
 
 On Node 24.22.3, `npm test` passed 16 tests. The private SDK and API tests ingested failed requests, successful requests, coded logs and release markers, rejected inadmissible signals, checked the shared quota and retention, and replayed a redacted fixture. Chromium exercised a natural-language question and opened its successful-request citation at desktop and mobile sizes. The MCP client resolved the same comparison, and the local Workers/D1 smoke test ingested and read a successful-request signal. [Investigation contract](investigation.md)
+
+## Release verification checkpoint
+
+The private setup CLI, 16 Node regression tests, desktop and mobile Chromium, axe checks, MCP and the local D1 migration, browser and recovery tests passed. Synthetic mixed traffic passed on SQLite and the D1 emulator with eight concurrent lanes and 1,300 measured HTTP calls per backend. The D1 restore test used a Wrangler SQL export into an empty local instance. [Commands, latency, row measurements and restore details](release-verification.md)
 
 ## Remaining release work
 

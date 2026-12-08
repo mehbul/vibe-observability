@@ -28,7 +28,8 @@ The demo requires no account, dependency install or inference key. For an alread
 
 Use the Node SDK to capture a failed request and its child spans. One private workspace uses an ingest credential for writers and a separate credential for readers. The Node service stores data in local SQLite. A second target runs the same workflow on Cloudflare Workers and D1. Both use the same grouping, quota and evidence rules. The local emulator and self-hosted entry points are covered by the verification suite.
 
-- [Private setup, hosted option, free-tier tradeoffs and deployment checklist](docs/operations.md)
+- [First private workspace](docs/setup.md)
+- [Hosted option, free-tier tradeoffs and deployment checklist](docs/operations.md)
 - [SDK, HTTP API, export format and read-only MCP tools](docs/telemetry.md)
 - [Evidence-backed investigation and comparison telemetry](docs/investigation.md)
 - [Pinned Codex skill bootstrap and review](docs/skills.md)

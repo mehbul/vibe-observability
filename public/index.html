@@ -17,7 +17,9 @@
           ><span class="mark" aria-hidden="true"
             ><i></i><i></i><i></i><i></i><i></i></span
           ><strong>Vibe</strong><span>Observability</span></a
-        ><span class="connection" id="mode">Connecting…</span>
+        ><span class="connection" id="mode" aria-live="polite"
+          >Connecting…</span
+        >
       </div>
     </header>
     <main>
@@ -84,7 +86,10 @@
           aria-label="Incident detail"
           aria-busy="true"
         >
-          <p>Loading evidence…</p>
+          <div class="workspace-state">
+            <h2>Loading workspace…</h2>
+            <p>Retrieving recent incidents and activity.</p>
+          </div>
         </section>
       </div>
       <footer>

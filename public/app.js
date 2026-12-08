@@ -338,23 +338,79 @@ function renderDetail(d, row) {
   }
   panel.append(ledger);
 }
+function statePanel(title, description, action) {
+  const container = el("div", undefined, "workspace-state");
+  const heading = el("h2", title);
+  heading.tabIndex = -1;
+  container.append(heading, el("p", description));
+  if (action) container.append(action);
+  return container;
+}
+
+function renderWorkspaceError(error, retry, evidence = false) {
+  const panel = $("detail");
+  const retryButton = el(
+    "button",
+    evidence ? "Retry evidence" : "Retry workspace",
+  );
+  retryButton.type = "button";
+  retryButton.addEventListener("click", retry, { once: true });
+  const message =
+    error instanceof TypeError
+      ? "The connection was interrupted. Check that the service is running."
+      : error.message;
+  const title = evidence ? "Evidence unavailable" : "Workspace unavailable";
+  panel.replaceChildren(statePanel(title, message, retryButton));
+  panel.setAttribute("aria-busy", "false");
+  notify(title + ". " + message);
+}
+
+function emptyDetail() {
+  if ($("search").value.trim()) {
+    const clear = el("button", "Clear filter");
+    clear.type = "button";
+    clear.onclick = () => {
+      const input = $("search");
+      input.value = "";
+      input.focus();
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    };
+    return statePanel(
+      "No results for this filter",
+      "Try another service name or incident title.",
+      clear,
+    );
+  }
+  const example = el("details", undefined, "first-event");
+  const summary = el("summary", "Send a sample from a local workspace");
+  example.append(
+    summary,
+    el(
+      "p",
+      "In a checkout initialized with npm run setup, open a second terminal and run",
+    ),
+    el("code", "npm run private:sample"),
+    el("p", "Select Refresh when the sender confirms the event."),
+  );
+  return statePanel(
+    "Connect your first service",
+    "Send a failed request using your server-side SDK and ingest credential. Its release and trace evidence will appear here.",
+    example,
+  );
+}
+
 async function select(row, moveFocus = false) {
   const request = ++generation;
   selected = row?.id;
   for (const b of $("list").querySelectorAll("button[data-id]"))
     b.setAttribute("aria-current", String(b.dataset.id === selected));
   const panel = $("detail");
-  panel.setAttribute("aria-busy", "true");
-  panel.replaceChildren(
-    el(
-      "p",
-      row ? "Loading evidence…" : "Choose an incident to inspect its evidence.",
-    ),
-  );
+  panel.setAttribute("aria-busy", String(Boolean(row)));
   if (!row) {
-    panel.setAttribute("aria-busy", "false");
+    panel.replaceChildren(emptyDetail());
     return;
   }
+  panel.replaceChildren(statePanel("Loading evidence…", row.title));
   try {
     const d = await get("incidents/" + row.id);
     if (request !== generation) return;
@@ -365,7 +421,7 @@ async function select(row, moveFocus = false) {
         .focus({ preventScroll: window.innerWidth > 760 });
   } catch (e) {
     if (request === generation)
-      panel.replaceChildren(el("p", e.message + " Use Refresh to retry."));
+      renderWorkspaceError(e, () => select(row, true), true);
   } finally {
     if (request === generation) panel.setAttribute("aria-busy", "false");
   }
@@ -421,8 +477,7 @@ async function loadPage(history, focusList = false) {
     $("count").textContent = "—";
     $("range").textContent = "Inbox unavailable";
     $("pages").hidden = true;
-    $("detail").textContent = e.message + " Use Refresh to retry.";
-    $("detail").setAttribute("aria-busy", "false");
+    renderWorkspaceError(e, () => refresh());
   } finally {
     if (current === listRequest) {
       $("list").setAttribute("aria-busy", "false");

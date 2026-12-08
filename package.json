@@ -11,6 +11,9 @@
     "start": "node src/server.js",
     "test": "node --test test/*.test.js",
     "replay": "node scripts/replay.js",
-    "sample": "node scripts/sample.js"
+    "sample": "node scripts/sample.js",
+    "setup": "node scripts/setup.js",
+    "private": "node --env-file=.vibe/reader.env --env-file=.vibe/ingest.env src/server.js",
+    "private:sample": "node --env-file=.vibe/ingest.env scripts/sample.js"
   }
 }

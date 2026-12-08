@@ -2,7 +2,7 @@
 
 ## Node and SQLite
 
-Use Node 24.22.3 (the version exercised in CI) on a host with persistent local disk. One process and one database serve one trusted team. Each separate workspace needs its own database, process, credentials and port. Readers see every incident in their workspace. The browser and agent share a read capability. The server-side SDK has a separate write capability.
+Use Node 24.22.3 (the version exercised in CI) on a host with persistent local disk. For a fresh local install, the [setup CLI](setup.md) generates scoped credentials and launches the workspace. One process and one database serve one trusted team. Each separate workspace needs its own database, process, credentials and port. Readers see every incident in their workspace. The browser and agent share a read capability. The server-side SDK has a separate write capability.
 
 1. Choose two independent random secrets with at least 32 printable ASCII characters, for example using your password manager. Set `VIBE_READ_TOKEN` and `VIBE_INGEST_TOKEN` in the service environment. Keep the read credential available in your password manager for browser login.
 2. Start `npm start`. Open `http://127.0.0.1:3000` and enter username `viewer` and the read token as the password. For a throwaway private test, `npm run sample` sends one fictional event to the same loopback port using the ingest token. Press **Refresh**. Re-running sample records a fresh occurrence.
@@ -74,4 +74,4 @@ node scripts/workspace-copy.js restore .vibe/recovery/snapshot.sqlite .vibe/reco
 VIBE_DB=.vibe/recovery/restored.sqlite PORT=3001 npm start
 ```
 
-Supply the private workspace environment before starting the recovered instance, including distinct reader and ingest tokens. Keep your catalog and credentials separately in protected operator storage. Verify incident counts, sampled evidence and a known idempotent retry before sending traffic to the recovered instance. Preserve the original database during verification. A restore retains the snapshot’s telemetry and quota counters, and startup retention applies the recovered instance’s configured policy. D1 recovery requires a separate staging exercise. [SQLite WAL documentation](https://sqlite.org/wal.html)
+Supply the private workspace environment before starting the recovered instance, including distinct reader and ingest tokens. Keep your catalog and credentials separately in protected operator storage. Verify incident counts, sampled evidence and a known idempotent retry before sending traffic to the recovered instance. Preserve the original database during verification. A restore retains the snapshot’s telemetry and quota counters, and startup retention applies the recovered instance’s configured policy. The D1 smoke suite exercises a local Wrangler SQL export and fresh-instance restore. Remote D1 recovery still requires an authorized staging exercise. [SQLite WAL documentation](https://sqlite.org/wal.html)

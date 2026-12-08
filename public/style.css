@@ -652,3 +652,42 @@ footer {
   clip-path: inset(50%);
   white-space: nowrap;
 }
+
+.workspace-state {
+  min-block-size: 15rem;
+  display: grid;
+  align-content: center;
+  justify-items: start;
+  gap: 0.8rem;
+  padding-block: 0.5rem;
+}
+.workspace-state h2,
+.workspace-state p {
+  margin: 0;
+}
+.workspace-state p {
+  max-width: 54ch;
+  color: var(--muted);
+}
+.workspace-state h2 {
+  font-size: clamp(22px, 3vw, 30px);
+}
+.workspace-state .first-event {
+  width: 100%;
+  margin-top: 0.5rem;
+}
+.first-event summary {
+  font-weight: 600;
+  color: var(--blue);
+}
+.first-event[open] p {
+  margin: 0.65rem 0;
+  font-size: 14px;
+}
+.first-event > code {
+  display: inline-block;
+  padding: 0.4rem 0.65rem;
+  background: #edf2ff;
+  border-radius: 5px;
+  font: 13px/1.5 var(--mono);
+}

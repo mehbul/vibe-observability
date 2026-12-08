@@ -18,6 +18,8 @@ jobs:
       - run: npm ci --prefix cloudflare --ignore-scripts --no-audit --no-fund
       - run: node cloudflare/catalog-cost.mjs
       - run: npm test
+      - run: node scripts/load-workspace.js 1000 8
+      - run: npm ci --prefix test/a11y --ignore-scripts --no-audit --no-fund
       - run: npm run replay -- fixtures/example.json
       - name: Exercise the demo and private workspace in Chromium
         run: |
@@ -25,3 +27,4 @@ jobs:
           "$RUNNER_TEMP/vibe-qa/bin/pip" install --only-binary=:all: -r test/requirements.txt
           "$RUNNER_TEMP/vibe-qa/bin/python" test/browser_smoke.py
           "$RUNNER_TEMP/vibe-qa/bin/python" test/worker_smoke.py
+          VIBE_D1_LOAD=1 "$RUNNER_TEMP/vibe-qa/bin/python" test/worker_smoke.py

@@ -14,9 +14,11 @@ from playwright.sync_api import expect, sync_playwright
 
 
 @contextmanager
-def launch(command, env):
+def launch(command, env, cwd=None):
+    if cwd is None:
+        env = {**os.environ, **env}
     process = subprocess.Popen(
-        command, env={**os.environ, **env, "PORT": "0"},
+        command, cwd=cwd, env={**env, "PORT": "0"},
         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True,
     )
     try:
@@ -32,6 +34,18 @@ def launch(command, env):
             os.killpg(process.pid, signal.SIGTERM)
         process.wait(timeout=10)
 
+
+def audit(page, scenario):
+    source = Path(__file__).parent / "a11y/node_modules/axe-core/axe.min.js"
+    page.evaluate(source.read_text())
+    violations = page.evaluate("""async () => {
+      const result = await axe.run(document, {
+        runOnly: {type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]}
+      });
+      return result.violations.map(v => ({id: v.id, targets: v.nodes.flatMap(n => n.target)}));
+    }""")
+    assert not violations, (scenario, violations)
+    print(f"axe-core: {scenario} passed.")
 
 def demo(browser, url, folder):
     for width, height in [(1440, 920), (390, 844), (320, 740)]:
@@ -50,12 +64,15 @@ def demo(browser, url, folder):
         expect(page.locator("#evidence-S1 summary")).to_be_focused()
         expect(page.locator("#evidence-S1")).to_contain_text("HTTP 200")
         expect(page.locator("#evidence-S1")).to_contain_text("POST /checkout")
+        audit(page, f"expanded evidence {width}x{height}")
         expect(page.locator("nav button")).to_have_count(4)
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         search = page.get_by_role("searchbox", name="Filter incidents")
         search.fill("unknown")
         expect(page.get_by_text("No matching incidents.", exact=False)).to_be_visible()
-        search.fill("")
+        expect(page.get_by_role("heading", name="No results for this filter")).to_be_visible()
+        page.get_by_role("button", name="Clear filter").click()
+        expect(search).to_be_focused()
         button = page.get_by_role("button", name=re.compile("Connection pool exhausted"))
         button.focus()
         page.keyboard.press("Enter")
@@ -84,22 +101,46 @@ def demo(browser, url, folder):
 
 
 def live(browser, folder):
-    read = secrets.token_hex(32)
-    env = {"VIBE_READ_TOKEN": read, "VIBE_INGEST_TOKEN": secrets.token_hex(32),
-           "VIBE_DB": str(Path(folder, "live.sqlite"))}
-    with launch(["npm", "start"], env) as url:
+    checkout = Path(folder, "private-checkout")
+    checkout.mkdir()
+    for name in ("src", "scripts", "public", "fixtures", "migrations"):
+        shutil.copytree(name, checkout / name)
+    shutil.copyfile("package.json", checkout / "package.json")
+    env = {**os.environ, "VIBE_DB": str(checkout / ".vibe/events.sqlite")}
+    for key in ("VIBE_READ_TOKEN", "VIBE_INGEST_TOKEN", "VIBE_CATALOG"):
+        env.pop(key, None)
+    setup = ["npm", "run", "setup"]
+    completed = subprocess.run(setup,cwd=checkout,env=env,check=True,capture_output=True,text=True)
+    root = checkout / ".vibe"
+    reader,writer = root / "reader.env",root / "ingest.env"
+    assert root.stat().st_mode & 0o777 == 0o700
+    assert all(f.stat().st_mode & 0o777 == 0o600 for f in (reader,writer))
+    read,write = (f.read_text().strip().split("=",1)[1] for f in (reader,writer))
+    assert read != write and len(read) == len(write) == 64
+    assert read not in completed.stdout and write not in completed.stdout
+    assert subprocess.run(setup,cwd=checkout,env=env,capture_output=True).returncode != 0
+    assert reader.read_text().endswith(read+"\n") and writer.read_text().endswith(write+"\n")
+    with launch(["npm", "run", "private"], env, checkout) as url:
         page = browser.new_page(http_credentials={"username": "viewer", "password": read})
         page.goto(url)
-        expect(page.get_by_text("No failures received.", exact=False)).to_be_visible()
-        subprocess.run(["npm", "run", "sample"], check=True, capture_output=True,
-                       env={**os.environ, **env, "PORT": url.rsplit(":", 1)[1]})
+        expect(page.get_by_role("heading", name="Connect your first service")).to_be_visible()
+        audit(page, "private empty workspace")
+        page.route("**/api/v1/incidents", lambda route: route.fulfill(status=503))
+        page.get_by_role("button", name="Refresh").click()
+        expect(page.get_by_role("heading", name="Workspace unavailable")).to_be_visible()
+        audit(page, "recoverable workspace error")
+        page.unroute("**/api/v1/incidents")
+        page.get_by_role("button", name="Retry workspace").click()
+        expect(page.get_by_role("heading", name="Connect your first service")).to_be_visible()
+        subprocess.run(["npm", "run", "private:sample"], cwd=checkout, check=True, capture_output=True,
+                       env={**env, "PORT": url.rsplit(":", 1)[1]})
         page.get_by_role("button", name="Refresh").click()
         expect(page.get_by_role("heading", name="Upstream timeout")).to_be_visible()
         expect(page.locator("#total")).to_have_text("1")
         page.get_by_role("link", name="Show evidence E1", exact=True).first.click()
         expect(page.locator("#evidence-E1")).to_contain_text("2389 ms")
         page.close()
-    with launch(["npm", "start"], env) as url:
+    with launch(["npm", "run", "private"], env, checkout) as url:
         page = browser.new_page(http_credentials={"username": "viewer", "password": read})
         page.goto(url)
         expect(page.get_by_role("heading", name="Upstream timeout")).to_be_visible()
