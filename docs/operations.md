@@ -59,6 +59,19 @@ Figures checked December 8, 2026. The Node build has no provider fees, quotas or
 
 - Run one Node writer process per database on local disk. The CLI sets a restrictive file creation mask. Use a dedicated OS identity and an encrypted volume. Keep personal labels, requests and credentials out of catalogs. The application stores no request bodies, headers, arbitrary messages or stack text.
 - Migrations run transactionally on Node startup. Schema v2 adds a meter initialized from actual retained rows and triggers that charge new accepted events and release storage on deletion. A newer database schema fails closed. On D1, Wrangler manages the migration ledger.
-- Stop admission before restoring a database. Use a consistent SQLite backup or stop the process cleanly before copying the database and any sidecars. Never copy only a live database file with an active WAL. Encrypt backups, test restoration separately, and set a backup expiry matching your data policy. The app filters expired records on every read and sweeps locally every minute while running. Physical snapshots and backups have their own lifetime. [SQLite WAL documentation](https://sqlite.org/wal.html)
+- Use the SQLite snapshot procedure below. Encrypt backups and set a backup expiry matching your data policy. The app filters expired records on every read and sweeps locally every minute while running. Physical snapshots and backups have their own lifetime.
 - After a migration rollback, restore a known-compatible backup and its matching application revision together. Verify the list, a retained trace, and an idempotent intake retry on a fictional record. Rotate reader and ingest credentials independently. Restart Node after rotation.
 - Gate releases with the automated checks in the checkpoint. Review production traffic shape, per-caller throttling at ingress, backup restore time, availability, incident response and provider quota behavior on your own deployment. Shared roles and local agents suit a trusted small team. Per-user auth, audit trails, OTLP ingestion, raw log search and high-volume distributed writes remain future work.
+
+### SQLite snapshots and recovery
+
+Use a private directory on local storage. The snapshot command uses SQLite’s online backup API and can run with the source workspace serving traffic. Each copy has a 512 MiB database limit and a 60-second deadline. It checks the release’s schema and the resulting SQLite file’s integrity. Outputs are created with mode 0600 and require a fresh filename with no existing database or sidecars.
+
+```sh
+mkdir -m 700 -p .vibe/recovery
+node scripts/workspace-copy.js backup .vibe/events.sqlite .vibe/recovery/snapshot.sqlite
+node scripts/workspace-copy.js restore .vibe/recovery/snapshot.sqlite .vibe/recovery/restored.sqlite
+VIBE_DB=.vibe/recovery/restored.sqlite PORT=3001 npm start
+```
+
+Supply the private workspace environment before starting the recovered instance, including distinct reader and ingest tokens. Keep your catalog and credentials separately in protected operator storage. Verify incident counts, sampled evidence and a known idempotent retry before sending traffic to the recovered instance. Preserve the original database during verification. A restore retains the snapshot’s telemetry and quota counters, and startup retention applies the recovered instance’s configured policy. D1 recovery requires a separate staging exercise. [SQLite WAL documentation](https://sqlite.org/wal.html)

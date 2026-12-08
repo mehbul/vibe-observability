@@ -48,6 +48,12 @@ On December 8, 2026, Node 24.22.3 and Chromium in the Codex cloud environment ex
 
 The GitHub-hosted PR and branch workflows passed the full suite at `a3cdebe`. A separate Python MCP 1.29.0 client interoperated with the stdio server and resolved the twelve-event checkout investigation. Axe-core 4.10.3 reported zero automated WCAG 2/2.1 A/AA violations on the expanded checkout evidence at desktop and phone widths. [PR workflow](https://github.com/mehbul/vibe-observability/actions/runs/48052025001) · [Branch workflow](https://github.com/mehbul/vibe-observability/actions/runs/48051960841)
 
+## SQLite recovery checkpoint
+
+Run `node --test test/recovery.test.js` on Node 24.22.3. The test starts the production SQLite entry point, sends two synthetic failures across releases, takes a backup with a live WAL, and restores to a fresh database. It checks that the original and restored evidence and export match, credentials stay separate, a retried event deduplicates, and new writes survive restart. A second test checks rejection of corrupt input and destinations that already contain a database or sidecar. Both run with `npm test`.
+
+Snapshot and restore usage is documented in the [operations guide](operations.md). D1 recovery still requires a separate staging restore.
+
 ## Remaining release work
 
-A real Cloudflare account, custom domain, remote D1, live free-plan enforcement and scheduled retention under production traffic have not been exercised. Load, backup restoration, client-specific MCP configuration and assistive-technology compatibility need installation-specific verification. Use the deployment checklist before connecting sensitive workloads. [Operations](operations.md)
+A real Cloudflare account, custom domain, remote D1, live free-plan enforcement and scheduled retention under production traffic have not been exercised. Load, D1 restoration, client-specific MCP configuration and assistive-technology compatibility need installation-specific verification. Use the deployment checklist before connecting sensitive workloads. [Operations](operations.md)

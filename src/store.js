@@ -6,7 +6,7 @@ import {
   detailPlan,
   pruneStatements,
 } from "./queries.js";
-const migrations = ["001-events.sql", "002-meter.sql"];
+export const migrations = ["001-events.sql", "002-meter.sql"];
 
 export class Store {
   constructor(
