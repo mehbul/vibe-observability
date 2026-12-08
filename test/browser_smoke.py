@@ -139,6 +139,13 @@ def live(browser, folder):
         expect(page.locator("#total")).to_have_text("1")
         page.get_by_role("link", name="Show evidence E1", exact=True).first.click()
         expect(page.locator("#evidence-E1")).to_contain_text("2389 ms")
+        subprocess.run(["npm", "run", "private:otel-sample"], cwd=checkout, check=True,
+                       capture_output=True, env={**env, "PORT": url.rsplit(":", 1)[1]})
+        page.get_by_role("button", name="Refresh").click()
+        page.get_by_role("button", name=re.compile("HTTP request failed")).click()
+        expect(page.get_by_role("heading", name="HTTP request failed")).to_be_visible()
+        page.get_by_role("link", name="Show evidence S1", exact=True).click()
+        expect(page.locator("#evidence-S1")).to_contain_text("HTTP 200")
         page.close()
     with launch(["npm", "run", "private"], env, checkout) as url:
         page = browser.new_page(http_credentials={"username": "viewer", "password": read})

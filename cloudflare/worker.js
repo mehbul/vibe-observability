@@ -1,3 +1,4 @@
+import { isOtlp, otlpPlan, otlpError } from "../src/otel.js";
 import { signalPlan } from "../src/signals.js";
 import catalog from "../fixtures/catalog.json";
 import { InputError, makeBundle, requireInput } from "../src/model.js";
@@ -27,6 +28,7 @@ const staticFiles = new Set([
 const json = (data, status = 200, extra = {}) =>
   Response.json(data, { status, headers: { ...securityHeaders, ...extra } });
 async function run(db, plan) {
+  if (!plan.statements.length) return plan.result([]);
   const rows = await db.batch(
     plan.statements.map(([sql, params]) => db.prepare(sql).bind(...params)),
   );
@@ -56,23 +58,28 @@ async function parseEvent(req) {
     stream.releaseLock();
   }
   try {
-    return JSON.parse(new TextDecoder().decode(buffer.subarray(0, size)));
+    return JSON.parse(
+      new TextDecoder("utf-8", { fatal: true }).decode(
+        buffer.subarray(0, size),
+      ),
+    );
   } catch {
     throw new InputError("Invalid JSON.");
   }
 }
 export default {
   async fetch(req, env) {
+    const url = new URL(req.url);
+    const otlp = isOtlp(url.pathname);
     try {
       credentials(env.VIBE_READ_TOKEN, env.VIBE_INGEST_TOKEN);
-      const url = new URL(req.url);
       if (url.search && url.pathname !== "/api/v1/incidents")
         throw new InputError("Resource unavailable.", 404);
       const path = url.pathname,
         auth = req.headers.get("authorization") ?? "";
       if (
         req.method === "POST" &&
-        ["/api/v1/events", "/api/v1/signals"].includes(path)
+        (otlp || ["/api/v1/events", "/api/v1/signals"].includes(path))
       ) {
         requireInput(
           !req.headers.has("origin"),
@@ -81,6 +88,10 @@ export default {
         );
         writer(auth, env.VIBE_INGEST_TOKEN);
         const value = await parseEvent(req);
+        if (otlp)
+          return json(
+            await run(env.DB, otlpPlan(path, value, options, Date.now())),
+          );
         const result = await run(
           env.DB,
           (path === "/api/v1/signals" ? signalPlan : ingestPlan)(
@@ -91,7 +102,7 @@ export default {
         );
         return json(result, result.duplicate ? 200 : 201);
       }
-      if (req.method !== "GET")
+      if (otlp || req.method !== "GET")
         throw new InputError("Method unavailable.", 405);
       if (!reader(auth, env.VIBE_READ_TOKEN))
         return json({ error: "Reader credential required." }, 401, {
@@ -128,6 +139,17 @@ export default {
         });
       return json({ ...detail, bundle });
     } catch (error) {
+      if (otlp) {
+        const status = error instanceof InputError ? error.status : 503;
+        return json(
+          otlpError(
+            status,
+            status === 503 ? "Workspace unavailable." : error.message,
+          ),
+          status,
+          status === 429 ? { "Retry-After": "60" } : {},
+        );
+      }
       if (error instanceof InputError)
         return json({ error: error.message }, error.status);
       return json(

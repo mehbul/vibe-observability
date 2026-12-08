@@ -67,6 +67,10 @@ On Node 24.22.3, `npm test` passed 16 tests. The private SDK and API tests inges
 
 The private setup CLI, 16 Node regression tests, desktop and mobile Chromium, axe checks, MCP and the local D1 migration, browser and recovery tests passed. Synthetic mixed traffic passed on SQLite and the D1 emulator with eight concurrent lanes and 1,300 measured HTTP calls per backend. The D1 restore test used a Wrangler SQL export into an empty local instance. [Commands, latency, row measurements and restore details](release-verification.md)
 
+## OpenTelemetry checkpoint
+
+Run `node --test test/otel.test.js`, `python3 test/browser_smoke.py` and `python3 test/worker_smoke.py`. The private HTTP entry accepted a synthetic OTLP JSON failure, matching successful request and coded log on SQLite and the local D1 emulator. The same fixtures exercised role denials, body and record caps, invalid JSON, partial success, idempotency, and omission of URLs, raw IDs and log bodies. SQLite additionally exercised the shared quota response. Chromium verified the public `npm run private:otel-sample` onboarding path and its successful-request citation. [Supported fields and exporter settings](opentelemetry.md)
+
 ## Remaining release work
 
 A real Cloudflare account, custom domain, remote D1, live free-plan enforcement and scheduled retention under production traffic have not been exercised. Load, D1 restoration, client-specific MCP configuration and assistive-technology compatibility need installation-specific verification. Use the deployment checklist before connecting sensitive workloads. [Operations](operations.md)

@@ -13,6 +13,7 @@ export function requireInput(condition, message, status) {
 }
 export const cases = Object.freeze({
   timeout: "Upstream timeout",
+  http_error: "HTTP request failed",
   capacity: "Connection pool exhausted",
   invalid_response: "Invalid dependency response",
   missing_resource: "Resource unavailable",

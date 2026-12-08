@@ -1,3 +1,4 @@
+import { isOtlp, otlpPlan, otlpError } from "./otel.js";
 import http from "node:http";
 import {
   challenge,
@@ -74,7 +75,9 @@ async function payload(req) {
     chunks.push(chunk);
   }
   try {
-    return JSON.parse(Buffer.concat(chunks).toString());
+    return JSON.parse(
+      new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks)),
+    );
   } catch {
     throw new InputError("Invalid JSON.");
   }
@@ -103,6 +106,8 @@ export function makeServer(options) {
       };
       for (const [name, value] of Object.entries(securityHeaders))
         res.setHeader(name, value);
+      const route = req.url;
+      const otlp = isOtlp(route);
       try {
         const host = req.headers.host ?? "";
         if (demo)
@@ -111,22 +116,29 @@ export function makeServer(options) {
             "Local demo host required.",
             403,
           );
-        const route = req.url;
         if (
           req.method === "POST" &&
-          ["/api/v1/events", "/api/v1/signals"].includes(route)
+          (otlp || ["/api/v1/events", "/api/v1/signals"].includes(route))
         ) {
           requireInput(!demo, "Demo intake is read-only.", 403);
           requireInput(!req.headers.origin, "Use the server-side SDK.", 403);
           writer(req.headers.authorization ?? "", write);
           const value = await payload(req);
+          if (otlp)
+            return json(
+              200,
+              store.execute(
+                otlpPlan(route, value, options, store.clock()),
+                true,
+              ),
+            );
           const result =
             route === "/api/v1/signals"
               ? store.ingestSignal(value)
               : store.ingest(value);
           return json(result.duplicate ? 200 : 201, result);
         }
-        if (req.method !== "GET")
+        if (otlp || req.method !== "GET")
           throw new InputError("Method unavailable.", 405);
         if (!demo) {
           const header = req.headers.authorization ?? "";
@@ -168,9 +180,12 @@ export function makeServer(options) {
       } catch (error) {
         if (!res.headersSent && !res.destroyed) {
           if (req.method === "POST") res.setHeader("Connection", "close");
-          json(error.status ?? 500, {
-            error: error.status ? error.message : "Internal workspace error.",
-          });
+          const status = error.status ?? (otlp ? 503 : 500);
+          const message = error.status
+            ? error.message
+            : "Internal workspace error.";
+          if (otlp && status === 429) res.setHeader("Retry-After", "60");
+          json(status, otlp ? otlpError(status, message) : { error: message });
         }
       }
     },

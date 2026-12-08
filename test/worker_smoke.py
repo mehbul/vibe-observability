@@ -114,6 +114,8 @@ def main():
                 assert api.post(path,data={**event,"eventId":str(uuid.uuid4())},headers=writer).status == 201
                 assert api.get("/api/v1/incidents",headers=auth).json()["incidents"][0]["count"] == 2
                 api.dispose()
+            subprocess.run(["node","test/otel-http.js"],check=True,env={
+                **env,"VIBE_OTLP_FIXTURE_ORIGIN":url,"VIBE_READ_TOKEN":new_read,"VIBE_INGEST_TOKEN":new_write})
         print("Local D1: SQL export restored to fresh state, with matching evidence, deduplication and writable counters.")
 
 

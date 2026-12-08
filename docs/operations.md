@@ -61,7 +61,7 @@ Figures checked December 8, 2026. The Node build has no provider fees, quotas or
 - Migrations run transactionally on Node startup. Schema v2 adds a meter initialized from actual retained rows and triggers that charge new accepted events and release storage on deletion. A newer database schema fails closed. On D1, Wrangler manages the migration ledger.
 - Use the SQLite snapshot procedure below. Encrypt backups and set a backup expiry matching your data policy. The app filters expired records on every read and sweeps locally every minute while running. Physical snapshots and backups have their own lifetime.
 - After a migration rollback, restore a known-compatible backup and its matching application revision together. Verify the list, a retained trace, and an idempotent intake retry on a fictional record. Rotate reader and ingest credentials independently. Restart Node after rotation.
-- Gate releases with the automated checks in the checkpoint. Review production traffic shape, per-caller throttling at ingress, backup restore time, availability, incident response and provider quota behavior on your own deployment. Shared roles and local agents suit a trusted small team. Per-user auth, audit trails, OTLP ingestion, raw log search and high-volume distributed writes remain future work.
+- Gate releases with the automated checks in the checkpoint. Review production traffic shape, per-caller throttling at ingress, backup restore time, availability, incident response and provider quota behavior on your own deployment. Shared roles and local agents suit a trusted small team. Per-user auth, audit trails, broader OTLP ingestion, raw log search and high-volume distributed writes remain future work.
 
 ### SQLite snapshots and recovery
 

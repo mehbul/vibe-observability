@@ -2,6 +2,8 @@
 
 ## Intake
 
+OpenTelemetry clients can use the bounded [OTLP/HTTP JSON intake](opentelemetry.md).
+
 Import `capture` and `send` from `src/sdk.js` in a Node application. Supply only registered labels and structured fields. Use an explicitly configured, operator-owned HTTPS origin or local loopback. The SDK has a four-second timeout and disables redirects. Capture once, then reuse the same object on bounded transport retries. Keep failures in telemetry delivery off your application's critical request path.
 
 ```js
@@ -15,7 +17,7 @@ const event = capture({
 await send("http://127.0.0.1:3000", process.env.VIBE_INGEST_TOKEN, event);
 ```
 
-`POST /api/v1/events` accepts one `application/json` document of at most 8 KiB, with an ingest Bearer token. The SDK adds a UUID eventId, 32-hex traceId (or accepts the application's trace ID), and UTC occurredAt timestamp. Allowed fields are exact. The request schema accepts failures with status 400–599 and duration 0–600,000 ms. A timestamp must fall within retention with up to one minute of future skew. Up to eight child spans describe duration and outcome (`ok` or `error`) for handler, database, upstream, queue or serialize. Child duration cannot exceed request duration. Methods are GET, POST, PATCH, PUT or DELETE. Kinds are timeout, capacity, invalid_response or missing_resource. Service, release and route must match the operator's catalog.
+`POST /api/v1/events` accepts one `application/json` document of at most 8 KiB, with an ingest Bearer token. The SDK adds a UUID eventId, 32-hex traceId (or accepts the application's trace ID), and UTC occurredAt timestamp. Allowed fields are exact. The request schema accepts failures with status 400–599 and duration 0–600,000 ms. A timestamp must fall within retention with up to one minute of future skew. Up to eight child spans describe duration and outcome (`ok` or `error`) for handler, database, upstream, queue or serialize. Child duration cannot exceed request duration. Methods are GET, POST, PATCH, PUT or DELETE. Kinds are timeout, capacity, invalid_response, missing_resource or http_error. Service, release and route must match the operator's catalog.
 
 Groups use service, method, route template and error kind. A new release stays in the same group. The IDs used for retry and trace correlation are hashed before storage. Retained event IDs have a content digest for conflict detection. A matching retry costs no additional quota. Its deduplication guarantee expires with the record. The budget and retained count update in the same transaction as the event.
 
