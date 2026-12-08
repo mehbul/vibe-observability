@@ -1,0 +1,16 @@
+{
+  "name": "vibe-observability",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24.13.0"
+  },
+  "scripts": {
+    "demo": "node src/server.js --demo",
+    "start": "node src/server.js",
+    "test": "node --test test/*.test.js",
+    "replay": "node scripts/replay.js",
+    "sample": "node scripts/sample.js"
+  }
+}

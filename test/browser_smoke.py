@@ -1,0 +1,112 @@
+"""Run from the repository root with Python Playwright and Chromium."""
+from contextlib import contextmanager
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+import shutil
+import signal
+import subprocess
+from tempfile import TemporaryDirectory
+
+from playwright.sync_api import expect, sync_playwright
+
+
+@contextmanager
+def launch(command, env):
+    process = subprocess.Popen(
+        command, env={**os.environ, **env, "PORT": "0"},
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True,
+    )
+    try:
+        for line in process.stdout:
+            match = re.search(r"http://127\.0\.0\.1:\d+", line)
+            if match:
+                yield match.group()
+                break
+        else:
+            raise RuntimeError("Server exited before reporting its listening address")
+    finally:
+        if process.poll() is None:
+            os.killpg(process.pid, signal.SIGTERM)
+        process.wait(timeout=10)
+
+
+def demo(browser, url, folder):
+    for width, height in [(1440, 920), (390, 844), (320, 740)]:
+        context = browser.new_context(viewport={"width": width, "height": height},
+                                      permissions=["clipboard-read", "clipboard-write"])
+        page = context.new_page()
+        errors = []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        page.goto(url)
+        expect(page.get_by_role("heading", name="Upstream timeout")).to_be_visible()
+        expect(page.locator("#total")).to_have_text("80")
+        expect(page.locator("nav button")).to_have_count(4)
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        search = page.get_by_role("searchbox", name="Filter incidents")
+        search.fill("unknown")
+        expect(page.get_by_text("No matching incidents.", exact=False)).to_be_visible()
+        search.fill("")
+        button = page.get_by_role("button", name=re.compile("Connection pool exhausted"))
+        button.focus()
+        page.keyboard.press("Enter")
+        expect(page.get_by_role("heading", name="Connection pool exhausted")).to_be_focused()
+        page.get_by_role("link", name="Show evidence E1", exact=True).first.click()
+        expect(page.locator("#evidence-E1 summary")).to_be_focused()
+        expect(page.locator("#evidence-E1 ul")).to_contain_text("database")
+        page.get_by_role("button", name="Copy agent brief").click()
+        expect(page.get_by_role("status")).to_contain_text("Agent brief copied")
+        brief = page.evaluate("navigator.clipboard.readText()")
+        assert "Hypotheses" in brief and "[E1]" in brief and "search-api" in brief
+        with page.expect_download() as download:
+            page.get_by_role("button", name="Export redacted bundle").click()
+        path = Path(folder, "export.json")
+        download.value.save_as(path)
+        result = subprocess.run(["node", "scripts/replay.js", str(path)], check=True,
+                                capture_output=True, text=True)
+        replay = json.loads(result.stdout)
+        assert replay["mode"] == "offline fixture" and len(replay["events"]) == 12
+        assert "search-api" not in path.read_text()
+        page.get_by_role("button", name="Refresh").click()
+        expect(page.get_by_role("heading", name="Connection pool exhausted")).to_be_visible()
+        assert not errors, errors
+        print(f"{width}x{height}: search, keyboard selection, evidence, copy, export and offline replay passed.")
+        context.close()
+
+
+def live(browser, folder):
+    read = secrets.token_hex(32)
+    env = {"VIBE_READ_TOKEN": read, "VIBE_INGEST_TOKEN": secrets.token_hex(32),
+           "VIBE_DB": str(Path(folder, "live.sqlite"))}
+    with launch(["npm", "start"], env) as url:
+        page = browser.new_page(http_credentials={"username": "viewer", "password": read})
+        page.goto(url)
+        expect(page.get_by_text("No failures received.", exact=False)).to_be_visible()
+        subprocess.run(["npm", "run", "sample"], check=True, capture_output=True,
+                       env={**os.environ, **env, "PORT": url.rsplit(":", 1)[1]})
+        page.get_by_role("button", name="Refresh").click()
+        expect(page.get_by_role("heading", name="Upstream timeout")).to_be_visible()
+        expect(page.locator("#total")).to_have_text("1")
+        page.get_by_role("link", name="Show evidence E1", exact=True).first.click()
+        expect(page.locator("#evidence-E1")).to_contain_text("2389 ms")
+        page.close()
+    with launch(["npm", "start"], env) as url:
+        page = browser.new_page(http_credentials={"username": "viewer", "password": read})
+        page.goto(url)
+        expect(page.get_by_role("heading", name="Upstream timeout")).to_be_visible()
+        page.close()
+    print("Private workspace: browser authentication, SDK intake, refresh, evidence and persistence passed.")
+
+
+if __name__ == "__main__":
+    chrome = os.environ.get("CHROME_BIN") or shutil.which("chromium") or shutil.which("google-chrome")
+    with TemporaryDirectory() as folder, sync_playwright() as p:
+        browser = p.chromium.launch(executable_path=chrome)
+        try:
+            with launch(["npm", "run", "demo"], {}) as url:
+                demo(browser, url, folder)
+            live(browser, folder)
+        finally:
+            browser.close()

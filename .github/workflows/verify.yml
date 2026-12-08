@@ -1,0 +1,22 @@
+name: Verify workspace
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: .node-version
+      - run: npm test
+      - run: npm run replay -- fixtures/example.json
+      - name: Exercise the demo and private workspace in Chromium
+        run: |
+          python3 -m venv "$RUNNER_TEMP/vibe-qa"
+          "$RUNNER_TEMP/vibe-qa/bin/pip" install --only-binary=:all: -r test/requirements.txt
+          "$RUNNER_TEMP/vibe-qa/bin/python" test/browser_smoke.py

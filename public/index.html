@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#182440" />
+    <title>Incident workspace · Vibe Observability</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="/style.css" />
+    <script type="module" src="/app.js"></script>
+  </head>
+  <body>
+    <a class="skip" href="#workspace">Skip to incidents</a>
+    <header>
+      <div class="bar">
+        <a class="brand" href="/" aria-label="Vibe Observability home"
+          ><span class="mark" aria-hidden="true"
+            ><i></i><i></i><i></i><i></i><i></i></span
+          ><strong>Vibe</strong><span>Observability</span></a
+        ><span class="connection" id="mode">Connecting…</span>
+      </div>
+    </header>
+    <main>
+      <div class="intro">
+        <div>
+          <p class="crumb">Workspace <span>/</span> Incidents</p>
+          <h1>Incident workspace</h1>
+        </div>
+        <button id="refresh" type="button">
+          <span aria-hidden="true">↻</span> Refresh
+        </button>
+      </div>
+      <section class="pulse" aria-labelledby="activity-title">
+        <div class="pulse-stat">
+          <h2 id="activity-title">Failure activity</h2>
+          <p><strong id="total">—</strong><span>events</span></p>
+          <small>Last 24 hourly buckets · UTC</small>
+        </div>
+        <div class="plot">
+          <canvas
+            id="chart"
+            role="img"
+            aria-label="Hourly failure activity"
+          ></canvas>
+          <div class="axis">
+            <span id="axis-start"></span><span id="peak"></span
+            ><span id="axis-end"></span>
+          </div>
+        </div>
+      </section>
+      <div class="workspace" id="workspace">
+        <aside aria-labelledby="index-title">
+          <div class="index-head">
+            <h2 id="index-title">Incident inbox</h2>
+            <span class="count" id="count">0</span>
+          </div>
+          <label class="search"
+            ><span aria-hidden="true">⌕</span
+            ><input
+              type="search"
+              id="search"
+              aria-label="Filter incidents"
+              placeholder="Filter by incident or service"
+          /></label>
+          <p class="meta" id="range"></p>
+          <nav aria-label="Incident list" id="list"></nav>
+        </aside>
+        <section
+          class="detail"
+          id="detail"
+          aria-label="Incident detail"
+          aria-busy="true"
+        >
+          <p>Loading evidence…</p>
+        </section>
+      </div>
+      <footer>
+        <span class="wordmark">Vibe Observability</span
+        ><span id="retention"></span>
+      </footer>
+    </main>
+    <div id="notice" role="status" aria-live="polite"></div>
+  </body>
+</html>

@@ -1,0 +1,5 @@
+{
+  "services": ["checkout-api", "search-api", "media-worker", "order-sync"],
+  "routes": ["/checkout", "/search", "/thumbnail", "/orders/:id"],
+  "releases": ["v2.8.0", "v2.8.1", "v2.9.0"]
+}
