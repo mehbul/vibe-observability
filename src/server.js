@@ -132,8 +132,13 @@ export function makeServer(options) {
           res.writeHead(200, { "Content-Type": type + "; charset=utf-8" });
           return res.end(data);
         }
-        if (route === "/api/v1/incidents")
-          return json(200, { demo, ...store.overview() });
+        if (
+          route === "/api/v1/incidents" ||
+          route.startsWith("/api/v1/incidents?")
+        ) {
+          const params = new URL(route, "http://localhost").searchParams;
+          return json(200, { demo, ...store.overview(params) });
+        }
         const match = /^\/api\/v1\/incidents\/([a-f0-9]{24})(\/bundle)?$/.exec(
           route,
         );

@@ -60,7 +60,8 @@ export default {
     try {
       credentials(env.VIBE_READ_TOKEN, env.VIBE_INGEST_TOKEN);
       const url = new URL(req.url);
-      if (url.search) throw new InputError("Resource unavailable.", 404);
+      if (url.search && url.pathname !== "/api/v1/incidents")
+        throw new InputError("Resource unavailable.", 404);
       const path = url.pathname,
         auth = req.headers.get("authorization") ?? "";
       if (req.method === "POST" && path === "/api/v1/events") {
@@ -94,7 +95,10 @@ export default {
       if (path === "/api/v1/incidents")
         return json({
           demo: false,
-          ...(await run(env.DB, overviewPlan(options, Date.now()))),
+          ...(await run(
+            env.DB,
+            overviewPlan(options, Date.now(), url.searchParams),
+          )),
         });
       const match = /^\/api\/v1\/incidents\/([0-9a-f]{24})(\/bundle)?$/.exec(
         path,

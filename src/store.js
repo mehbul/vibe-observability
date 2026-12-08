@@ -6,7 +6,11 @@ import {
   detailPlan,
   pruneStatements,
 } from "./queries.js";
-export const migrations = ["001-events.sql", "002-meter.sql"];
+export const migrations = [
+  "001-events.sql",
+  "002-meter.sql",
+  "003-catalog.sql",
+];
 
 export class Store {
   constructor(
@@ -69,8 +73,8 @@ export class Store {
   ingest(value) {
     return this.execute(ingestPlan(value, this, this.clock()), true);
   }
-  overview() {
-    return this.execute(overviewPlan(this, this.clock()));
+  overview(params) {
+    return this.execute(overviewPlan(this, this.clock(), params));
   }
   detail(id) {
     return this.execute(detailPlan(id, this, this.clock()));

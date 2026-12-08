@@ -16,10 +16,14 @@ const definitions = [
   {
     name: "list_incidents",
     description:
-      "Find up to 25 recent failure groups in the configured local workspace. Optional substring matches title, service or route.",
+      "Search all retained groups by title, service, route, method, kind or ID. Use the returned nextCursor as cursor with the same query to read the next page.",
     inputSchema: {
       type: "object",
-      properties: { query: { type: "string", maxLength: 80 } },
+      properties: {
+        query: { type: "string", maxLength: 80 },
+        cursor: { type: "string", maxLength: 64 },
+        limit: { type: "integer", minimum: 1, maximum: 25 },
+      },
       additionalProperties: false,
     },
   },
@@ -82,22 +86,28 @@ server.setRequestHandler(CallToolRequestSchema, async ({ params }) => {
   try {
     if (params.name === "list_incidents") {
       const q = args.query ?? "";
+      const limit = args.limit ?? 25;
       if (
-        Object.keys(args).some((k) => k !== "query") ||
+        Object.keys(args).some(
+          (k) => !["query", "limit", "cursor"].includes(k),
+        ) ||
         typeof q !== "string" ||
-        q.length > 80
+        q.length > 80 ||
+        !Number.isInteger(limit) ||
+        limit < 1 ||
+        limit > 25 ||
+        (args.cursor !== undefined &&
+          (typeof args.cursor !== "string" || args.cursor.length > 64))
       )
         invalid();
-      const index = await read("");
-      const matches = index.incidents.filter((r) =>
-        [r.title, r.service, r.route].some((v) =>
-          v.toLowerCase().includes(q.toLowerCase()),
-        ),
-      );
+      const params = new URLSearchParams({ q, limit: String(limit) });
+      if (args.cursor !== undefined) params.set("cursor", args.cursor);
+      const index = await read("?" + params);
       result = {
         demo: index.demo,
-        incidents: matches.slice(0, 25),
-        truncated: index.hasMore || matches.length > 25,
+        incidents: index.incidents,
+        truncated: index.hasMore,
+        nextCursor: index.nextCursor,
       };
     } else if (params.name === "investigate_incident") {
       if (

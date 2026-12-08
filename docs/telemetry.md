@@ -34,9 +34,11 @@ Use the reader Bearer token with the same origin. The browser also supports HTTP
 
 | GET endpoint | Response |
 | --- | --- |
-| /api/v1/incidents | Up to 200 groups ordered by latest occurrence, a truncation flag, and 24 hourly UTC counts |
+| /api/v1/incidents | Retained groups by latest occurrence, with an opaque next cursor and 24 hourly UTC counts. |
 | /api/v1/incidents/{id} | Latest 12 retained events, timestamp, release, route, pseudonymous trace reference, child spans, observations, hypotheses and an export projection for this exact snapshot |
 | /api/v1/incidents/{id}/bundle | Current snapshot projected to the portable v1 fixture format |
+
+See the [incident catalog](catalog.md) for search, pagination and measured database costs.
 
 The deterministic analyzer cites the latest request, a failed child span when present, and examples across releases when present in the sample. Hypotheses propose a local comparison and remain explicitly uncertain. E1, E2 and later references belong to the displayed snapshot. The browser copies a brief with private workspace labels and local evidence. Review it before sharing with an external coding agent.
 
@@ -60,6 +62,6 @@ Example client configuration using fictional demo data:
 }
 ```
 
-The client can call `list_incidents` with an optional substring, then `investigate_incident` with the returned ID. A list returns at most 25 items from the visible inbox and reports truncation. The investigation returns observations, hypotheses, and the evidence needed to check each reference. Tool calls can disclose those results to the coding agent you configure. No credential or matching workspace data is sent to an inference provider by Vibe itself.
+The client can call `list_incidents` with an optional substring, then `investigate_incident` with the returned ID. A list returns up to 25 items per page. Pass the returned `nextCursor` as `cursor` with the same query to continue. The investigation returns observations, hypotheses, and the evidence needed to check each reference. Tool calls can disclose those results to the coding agent you configure. No credential or matching workspace data is sent to an inference provider by Vibe itself.
 
 Try asking your agent “Find checkout failures. Show the observed request and failed span, cite their evidence IDs, and distinguish any hypothesis.” To verify discovery and both tools without an agent account, run `node agent/test.mjs`. [MCP tools specification](https://modelcontextprotocol.io/specification/2025-11-25/server/tools)

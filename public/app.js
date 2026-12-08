@@ -17,8 +17,11 @@ function notify(message) {
   $("notice").textContent = message;
   noteTimer = setTimeout(() => ($("notice").textContent = ""), 4500);
 }
-async function get(path) {
-  const response = await fetch("/api/v1/" + path, { cache: "no-store" });
+async function get(path, signal) {
+  const response = await fetch("/api/v1/" + path, {
+    cache: "no-store",
+    signal,
+  });
   if (!response.ok)
     throw new Error("Workspace request failed (HTTP " + response.status + ").");
   return response.json();
@@ -62,14 +65,6 @@ function plot() {
 }
 new ResizeObserver(plot).observe($("chart"));
 
-function filtered() {
-  const q = $("search").value.trim().toLowerCase();
-  return overview.incidents.filter((r) =>
-    [r.title, r.service, r.route, r.method, r.kind, r.id].some((x) =>
-      x.toLowerCase().includes(q),
-    ),
-  );
-}
 function renderList(rows) {
   const list = $("list");
   list.replaceChildren();
@@ -78,7 +73,7 @@ function renderList(rows) {
     list.append(
       el(
         "p",
-        overview.incidents.length
+        $("search").value.trim()
           ? "No matching incidents. Clear the filter to see all incidents."
           : "No failures received. Send an event with the SDK to get started.",
         "empty",
@@ -261,7 +256,7 @@ function renderDetail(d, row) {
 async function select(row, moveFocus = false) {
   const request = ++generation;
   selected = row?.id;
-  for (const b of $("list").querySelectorAll("button"))
+  for (const b of $("list").querySelectorAll("button[data-id]"))
     b.setAttribute("aria-current", String(b.dataset.id === selected));
   const panel = $("detail");
   panel.setAttribute("aria-busy", "true");
@@ -290,33 +285,80 @@ async function select(row, moveFocus = false) {
     if (request === generation) panel.setAttribute("aria-busy", "false");
   }
 }
-async function showFiltered() {
-  if (!overview) return;
-  const rows = filtered();
-  renderList(rows);
-  await select(rows.find((r) => r.id === selected) || rows[0]);
-}
-async function refresh() {
+let cursors = [null];
+let listRequest;
+let searchTimer;
+
+async function loadPage(history, focusList = false) {
+  listRequest?.abort();
+  const current = new AbortController();
+  listRequest = current;
+  const params = new URLSearchParams();
+  const q = $("search").value.trim();
+  if (q) params.set("q", q);
+  if (history.at(-1)) params.set("cursor", history.at(-1));
   $("refresh").disabled = true;
+  $("previous").disabled = true;
+  $("next").disabled = true;
+  $("list").setAttribute("aria-busy", "true");
   try {
-    overview = await get("incidents");
+    const query = params.toString();
+    const data = await get(
+      "incidents" + (query ? "?" + query : ""),
+      current.signal,
+    );
+    if (current !== listRequest) return;
+    overview = data;
+    cursors = history;
     $("mode").textContent = overview.demo
       ? "Fictional demo"
       : "Private workspace";
-    $("range").textContent = overview.hasMore
-      ? "Latest 200 groups · newest first"
-      : "Newest failure first";
+    $("range").textContent =
+      cursors.length > 1 || overview.hasMore
+        ? "Page " + cursors.length + " · newest failure first"
+        : "Newest failure first";
     $("retention").textContent = overview.retentionDays + "-day retention";
+    $("pages").hidden = cursors.length === 1 && !overview.hasMore;
+    $("previous").disabled = cursors.length < 2;
+    $("next").disabled = !overview.hasMore;
     plot();
-    await showFiltered();
+    renderList(overview.incidents);
+    const target =
+      overview.incidents.find((r) => r.id === selected) ??
+      overview.incidents[0];
+    if (focusList) $("list").querySelector("button")?.focus();
+    await select(target);
   } catch (e) {
+    if (current !== listRequest || current.signal.aborted) return;
+    ++generation;
     $("mode").textContent = "Disconnected";
+    $("list").replaceChildren();
+    $("count").textContent = "—";
+    $("range").textContent = "Inbox unavailable";
+    $("pages").hidden = true;
     $("detail").textContent = e.message + " Use Refresh to retry.";
     $("detail").setAttribute("aria-busy", "false");
   } finally {
-    $("refresh").disabled = false;
+    if (current === listRequest) {
+      $("list").setAttribute("aria-busy", "false");
+      $("refresh").disabled = false;
+    }
   }
 }
-$("search").addEventListener("input", showFiltered);
+function refresh() {
+  clearTimeout(searchTimer);
+  return loadPage([null]);
+}
+$("search").addEventListener("input", () => {
+  listRequest?.abort();
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(refresh, 150);
+});
+$("previous").addEventListener("click", () =>
+  loadPage(cursors.slice(0, -1), true),
+);
+$("next").addEventListener("click", () =>
+  loadPage([...cursors, overview.nextCursor], true),
+);
 $("refresh").addEventListener("click", refresh);
 await refresh();

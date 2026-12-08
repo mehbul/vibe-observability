@@ -16,6 +16,7 @@ jobs:
       - run: npm ci --prefix agent --ignore-scripts --no-audit --no-fund
       - run: node agent/test.mjs
       - run: npm ci --prefix cloudflare --ignore-scripts --no-audit --no-fund
+      - run: node cloudflare/catalog-cost.mjs
       - run: npm test
       - run: npm run replay -- fixtures/example.json
       - name: Exercise the demo and private workspace in Chromium

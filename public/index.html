@@ -59,11 +59,24 @@
             ><input
               type="search"
               id="search"
+              maxlength="80"
               aria-label="Filter incidents"
               placeholder="Filter by incident or service"
           /></label>
-          <p class="meta" id="range"></p>
+          <p class="meta" id="range" aria-live="polite"></p>
           <nav aria-label="Incident list" id="list"></nav>
+          <div id="pages" hidden aria-label="Inbox pages">
+            <button
+              type="button"
+              id="previous"
+              aria-label="Previous incident page"
+            >
+              Previous
+            </button>
+            <button type="button" id="next" aria-label="Next incident page">
+              Next
+            </button>
+          </div>
         </aside>
         <section
           class="detail"

@@ -100,6 +100,45 @@ def live(browser, folder):
     print("Private workspace: browser authentication, SDK intake, refresh, evidence and persistence passed.")
 
 
+def catalog_pages(browser, folder):
+    read = secrets.token_hex(32)
+    db = str(Path(folder, "catalog.sqlite"))
+    catalog = str(Path(folder, "catalog.json"))
+    subprocess.run(["node", "--input-type=module", "-e", """
+        import { writeFileSync } from "node:fs";
+        import { catalogFixture } from "./test/catalog-fixture.js";
+        import { Store } from "./src/store.js";
+        const {catalog, inputs} = catalogFixture(Date.now());
+        writeFileSync(process.argv[2], JSON.stringify(catalog));
+        const store = new Store(process.argv[1], {catalog});
+        for (const input of inputs) store.ingest(input);
+        store.db.close();
+    """, db, catalog], check=True)
+    env = {"VIBE_READ_TOKEN": read, "VIBE_INGEST_TOKEN": secrets.token_hex(32),
+           "VIBE_DB": db, "VIBE_CATALOG": catalog}
+    with launch(["npm", "start"], env) as url:
+        page = browser.new_page(http_credentials={"username":"viewer", "password":read},
+                                viewport={"width":390,"height":844})
+        page.goto(url)
+        nav = page.get_by_role("navigation",name="Incident list")
+        expect(nav.get_by_role("button")).to_have_count(25)
+        expect(page.locator("#range")).to_contain_text("Page 1")
+        first = nav.get_by_role("button").first.get_attribute("data-id")
+        page.get_by_role("button",name="Next incident page").click()
+        expect(page.locator("#range")).to_contain_text("Page 2")
+        expect(nav.get_by_role("button").first).to_be_focused()
+        assert nav.get_by_role("button").first.get_attribute("data-id") != first
+        page.get_by_role("button",name="Previous incident page").click()
+        expect(nav.get_by_role("button").first).to_have_attribute("data-id",first)
+        page.get_by_role("searchbox",name="Filter incidents").fill("legacy-checkout")
+        expect(nav.get_by_role("button")).to_have_count(16)
+        nav.get_by_role("button",name=re.compile("service-15")).click()
+        expect(page.locator(".path")).to_contain_text("service-15")
+        expect(page.locator(".path")).to_contain_text("/legacy-checkout")
+        page.close()
+    print("Mobile inbox: next/previous cursor navigation, focus and full catalog search passed.")
+
+
 if __name__ == "__main__":
     chrome = os.environ.get("CHROME_BIN") or shutil.which("chromium") or shutil.which("google-chrome")
     with TemporaryDirectory() as folder, sync_playwright() as p:
@@ -108,5 +147,6 @@ if __name__ == "__main__":
             with launch(["npm", "run", "demo"], {}) as url:
                 demo(browser, url, folder)
             live(browser, folder)
+            catalog_pages(browser, folder)
         finally:
             browser.close()

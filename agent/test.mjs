@@ -22,6 +22,20 @@ try {
     tools.map((t) => t.name),
     ["list_incidents", "investigate_incident"],
   );
+  const seen = new Set();
+  let cursor;
+  do {
+    const page = await client.callTool({
+      name: "list_incidents",
+      arguments: cursor ? { limit: 1, cursor } : { limit: 1 },
+    });
+    const { incidents, nextCursor } = JSON.parse(page.content[0].text);
+    assert.equal(incidents.length, 1);
+    assert(!seen.has(incidents[0].id));
+    seen.add(incidents[0].id);
+    cursor = nextCursor;
+  } while (cursor);
+  assert.equal(seen.size, 4);
   const list = await client.callTool({
     name: "list_incidents",
     arguments: { query: "checkout" },

@@ -51,35 +51,7 @@ export function ingestPlan(value, options, now) {
   }
   return { statements, result };
 }
-export function overviewPlan(options, now) {
-  const start = (Math.floor(now / 3600000) - 23) * 3600000;
-  const statements = [
-    [
-      `SELECT incident AS id,service,route,method,kind,count(*) AS count,min(occurred) AS firstSeen,max(occurred) AS lastSeen
-      FROM events WHERE occurred>? GROUP BY incident ORDER BY lastSeen DESC,id LIMIT 201`,
-      [now - options.days * day],
-    ],
-    [
-      `SELECT CAST((occurred-?)/3600000 AS INTEGER) AS slot,count(*) AS n FROM events
-      WHERE occurred>=? AND occurred<? GROUP BY slot`,
-      [start, start, start + day],
-    ],
-  ];
-  function result([rows, bins]) {
-    const hourly = Array(24).fill(0);
-    for (const { slot, n } of bins) hourly[slot] = n;
-    return {
-      incidents: rows
-        .slice(0, 200)
-        .map((r) => ({ ...r, title: cases[r.kind] })),
-      hasMore: rows.length > 200,
-      hourly,
-      hourlyStart: start,
-      retentionDays: options.days,
-    };
-  }
-  return { statements, result };
-}
+export { overviewPlan } from "./catalog.js";
 export function detailPlan(id, options, now) {
   const statements = [
     [

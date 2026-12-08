@@ -10,7 +10,7 @@ import { randomUUID, randomBytes } from "node:crypto";
 import { config, makeServer } from "../src/server.js";
 import { capture, send } from "../src/sdk.js";
 import { makeBundle, replay, day, normalize, hash } from "../src/model.js";
-import { Store } from "../src/store.js";
+import { Store, migrations } from "../src/store.js";
 
 const defaults = config({}, true);
 const sample = (changes = {}) =>
@@ -288,7 +288,7 @@ test("upgrade from schema v1 preserves its rows, daily budget and storage ceilin
   t.after(() => migrated.db.close());
   assert.equal(
     migrated.db.prepare("PRAGMA user_version").get().user_version,
-    2,
+    migrations.length,
   );
   assert.equal(migrated.detail(row.incident).events.length, 1);
   assert.equal(

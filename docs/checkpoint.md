@@ -54,6 +54,10 @@ Run `node --test test/recovery.test.js` on Node 24.22.3. The test starts the pro
 
 Snapshot and restore usage is documented in the [operations guide](operations.md). D1 recovery still requires a separate staging restore.
 
+## Incident catalog checkpoint
+
+Run `node --test test/catalog.test.js`, `node agent/test.mjs`, `python3 test/browser_smoke.py`, `python3 test/worker_smoke.py`, and `node cloudflare/catalog-cost.mjs`. The private API found a group at position 256 and traversed all 256 IDs exactly once across timestamp ties. The mobile browser verified next and previous navigation, focus, and search. MCP paginated with a real stdio client. Local D1 measured 53 rows read on page one and 54 on page two versus 15,256 for the previous two inbox queries on 5,000 synthetic events. [Catalog contract and workload](catalog.md)
+
 ## Remaining release work
 
 A real Cloudflare account, custom domain, remote D1, live free-plan enforcement and scheduled retention under production traffic have not been exercised. Load, D1 restoration, client-specific MCP configuration and assistive-technology compatibility need installation-specific verification. Use the deployment checklist before connecting sensitive workloads. [Operations](operations.md)

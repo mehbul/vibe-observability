@@ -63,6 +63,10 @@ def main():
                     assert api.post(path,data=event,headers=auth).json()["duplicate"]
                     assert api.post(path,data={**event,"durationMs":2500},headers=auth).status == 409
                     assert api.get("/api/v1/incidents",headers=auth).status == 401
+                    reader = {"Authorization":"Bearer "+read}
+                    scoped = api.get("/api/v1/incidents?q=checkout&limit=1",headers=reader)
+                    assert scoped.ok and len(scoped.json()["incidents"]) == 1
+                    assert api.get("/api/v1/incidents?q=absent",headers=reader).json()["incidents"] == []
                     chrome = os.environ.get("CHROME_BIN") or shutil.which("chromium") or shutil.which("google-chrome")
                     browser=p.chromium.launch(executable_path=chrome)
                     page=browser.new_page(http_credentials={"username":"viewer","password":read})
