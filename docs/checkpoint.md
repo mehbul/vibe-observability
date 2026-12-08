@@ -1,6 +1,6 @@
 # Release candidate checkpoint
 
-Branch `feat/evidence-workbench` started at `593beef` on main. Use `git log --oneline main..HEAD` after checking out the branch. The implementation checkpoints are:
+Branch `feat/evidence-workbench` started at `593beef` on main. Use `git log --oneline main..HEAD` after checking out the branch. The branch is published in [draft PR #2](https://github.com/mehbul/vibe-observability/pull/2). The implementation checkpoints are:
 
 | Commit | Verified increment |
 | --- | --- |
@@ -8,6 +8,7 @@ Branch `feat/evidence-workbench` started at `593beef` on main. Use `git log --on
 | 9e9b65e | SQLite SDK-to-browser investigation, copy, export, offline replay and restart tests |
 | a4812b4 | Two SQL migrations, shared transaction/retention plans, optional Workers/D1 implementation and emulator verification |
 | 153c962 | Official stdio MCP client exercises discovery and evidence tools, CI covers both backends |
+| a3cdebe | Setup, free-tier comparison, operations, screenshot and checkpoint |
 
 ## Resume from a clean clone
 
@@ -44,6 +45,8 @@ On December 8, 2026, Node 24.22.3 and Chromium in the Codex cloud environment ex
 - Both D1 migrations applied under pinned Wrangler 4.171.1. The Worker ran locally with protected static assets, distinct reader/writer capabilities, idempotent ingest and conflict handling. Chromium loaded the investigation and exported a replayable fixture. The local scheduled handler was invoked.
 - The pinned official MCP SDK client launched a real stdio subprocess, initialized, discovered two read-only tools, filtered the inbox, inspected cited evidence and rejected an invalid ID.
 - The fictional demo screenshot came from the running browser entry. The chart total was confirmed against 80 seeded events.
+
+The GitHub-hosted PR and branch workflows passed the full suite at `a3cdebe`. A separate Python MCP 1.29.0 client interoperated with the stdio server and resolved the twelve-event checkout investigation. Axe-core 4.10.3 reported zero automated WCAG 2/2.1 A/AA violations on the expanded checkout evidence at desktop and phone widths. [PR workflow](https://github.com/mehbul/vibe-observability/actions/runs/48052025001) · [Branch workflow](https://github.com/mehbul/vibe-observability/actions/runs/48051960841)
 
 ## Remaining release work
 
