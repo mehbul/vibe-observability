@@ -4,7 +4,7 @@
 
 Vibe Observability is an open-source observability and debugging platform for people shipping software with Claude Code, Codex, Cursor, Google Antigravity, and similar tools. It helps a developer go from “something broke” to a useful explanation, a reproducible path, and a safe fix without having to become an observability specialist first.
 
-> **Project status: idea and repository foundation.** The product implementation has not started yet. The first milestone is to choose and build a small, working end-to-end slice with contributors.
+> **Project status: first local MVP.** A Python WSGI sensor stores server errors in a local SQLite database, and a read-only MCP server exposes recent issues to coding agents.
 
 ## The problem
 
@@ -41,7 +41,40 @@ The exact stack and deployment model are open design questions. Keep the first i
 
 ## Repository map
 
-This repository currently contains the product brief and agent guidance. Application code, architecture decisions, and deployment instructions will be added as the first implementation takes shape.
+- `vibe_observability/`: dependency-free WSGI sensor and MCP stdio server.
+- `tests/`: standard-library unit tests.
+
+## Quick start
+
+Requires Python 3.10 or newer. There are no third-party dependencies or build step.
+
+Wrap a WSGI application once:
+
+```python
+from vibe_observability import SensorMiddleware
+
+application = SensorMiddleware(application, service="my-app")
+```
+
+No account, API key, collector, or environment configuration is required. Requests returning 5xx (and uncaught application errors) are recorded in `.vibe-observability/events.sqlite3`. Set `VIBE_OBSERVABILITY_DB` to choose another local path. The sensor adds an `X-Vibe-Trace-Id` response header.
+
+Run the MCP server from the repository root with `python -m vibe_observability mcp`. It speaks MCP JSON-RPC over stdio and currently provides the read-only `recent_issues` tool. Example client configuration:
+
+```json
+{
+  "mcpServers": {
+    "vibe-observability": {
+      "command": "python",
+      "args": ["-m", "vibe_observability", "mcp"],
+      "cwd": "/path/to/vibe-observability"
+    }
+  }
+}
+```
+
+The first milestone deliberately captures no request/response bodies, headers, query strings, or environment values. Issue messages are truncated and common credential patterns are redacted. SQLite data stays on the host; configure filesystem permissions and retention appropriate to your deployment. This is an early sensor, not a substitute for full distributed traces, metrics, or a hardened multi-tenant service. It performs no production-changing actions.
+
+Run checks with `python -m unittest discover -s tests`.
 
 ## Contributing
 
