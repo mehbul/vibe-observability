@@ -1,0 +1,50 @@
+import assert from "node:assert/strict";
+import { once } from "node:events";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { fileURLToPath } from "node:url";
+import { config, makeServer } from "../src/server.js";
+
+const http = makeServer(config({}, true));
+http.listen(0, "127.0.0.1");
+await once(http, "listening");
+const client = new Client({ name: "vibe-check", version: "1.0.0" });
+try {
+  await client.connect(
+    new StdioClientTransport({
+      command: process.execPath,
+      args: [fileURLToPath(new URL("./server.mjs", import.meta.url))],
+      env: { VIBE_PORT: String(http.address().port) },
+    }),
+  );
+  const { tools } = await client.listTools();
+  assert.deepEqual(
+    tools.map((t) => t.name),
+    ["list_incidents", "investigate_incident"],
+  );
+  const list = await client.callTool({
+    name: "list_incidents",
+    arguments: { query: "checkout" },
+  });
+  const { incidents } = JSON.parse(list.content[0].text);
+  assert.equal(incidents.length, 1);
+  const d = await client.callTool({
+    name: "investigate_incident",
+    arguments: { id: incidents[0].id },
+  });
+  const finding = JSON.parse(d.content[0].text);
+  assert.equal(finding.events.length, 12);
+  assert.deepEqual(finding.hypotheses[0].refs, ["E1"]);
+  await assert.rejects(
+    client.callTool({
+      name: "investigate_incident",
+      arguments: { id: "invalid" },
+    }),
+  );
+  console.log(
+    "MCP stdio: initialize, discover two tools, filter, investigate, resolve evidence, reject invalid arguments.",
+  );
+} finally {
+  await client.close();
+  await new Promise((resolve) => http.close(resolve));
+}

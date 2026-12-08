@@ -13,6 +13,9 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version-file: .node-version
+      - run: npm ci --prefix agent --ignore-scripts --no-audit --no-fund
+      - run: node agent/test.mjs
+      - run: npm ci --prefix cloudflare --ignore-scripts --no-audit --no-fund
       - run: npm test
       - run: npm run replay -- fixtures/example.json
       - name: Exercise the demo and private workspace in Chromium
@@ -20,3 +23,4 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/vibe-qa"
           "$RUNNER_TEMP/vibe-qa/bin/pip" install --only-binary=:all: -r test/requirements.txt
           "$RUNNER_TEMP/vibe-qa/bin/python" test/browser_smoke.py
+          "$RUNNER_TEMP/vibe-qa/bin/python" test/worker_smoke.py
