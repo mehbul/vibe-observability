@@ -147,6 +147,7 @@ function renderFindings(container, answer) {
   for (const [label, findings] of [
     ["Observed", answer.observations],
     ["Hypotheses", answer.hypotheses],
+    ["Model hypotheses", answer.modelHypotheses ?? []],
     ["Evidence limits", answer.limits],
   ]) {
     if (!findings.length) continue;
@@ -255,7 +256,14 @@ function renderDetail(d, row) {
   actions.append(copy, download);
   panel.append(actions);
   const analysis = el("section", undefined, "analysis");
-  analysis.append(heading("Investigation", "Deterministic · read-only"));
+  analysis.append(
+    heading(
+      "Investigation",
+      d.localModel
+        ? "Local model available · read-only"
+        : "Deterministic · read-only",
+    ),
+  );
   const form = el("form", undefined, "question-form");
   const label = el("label", "Ask about this incident");
   label.htmlFor = "incident-question";
@@ -270,13 +278,29 @@ function renderDetail(d, row) {
   submit.type = "submit";
   controls.append(question, submit);
   form.append(label, controls);
+  const useModel = el("input");
+  if (d.localModel) {
+    useModel.type = "checkbox";
+    const toggle = el("label", undefined, "local-model-option");
+    toggle.append(
+      useModel,
+      document.createTextNode("Ask local model for hypotheses"),
+    );
+    form.append(toggle);
+  }
   const findings = el("div");
   const status = el("span", undefined, "investigation-status");
   status.setAttribute("aria-live", "polite");
   renderFindings(findings, answer);
-  form.onsubmit = (evt) => {
+  const modelStatus = el("p", undefined, "local-model-status");
+  modelStatus.setAttribute("aria-live", "polite");
+  let pending = false;
+  form.onsubmit = async (evt) => {
     evt.preventDefault();
-    answer = investigate(d.events, d.context, question.value);
+    if (pending) return;
+    const input = question.value;
+    answer = investigate(d.events, d.context, input);
+    modelStatus.textContent = "";
     renderFindings(findings, answer);
     status.textContent =
       answer.focus +
@@ -284,8 +308,48 @@ function renderDetail(d, row) {
       (answer.observations.length
         ? answer.observations.length + " observations."
         : "See evidence limits.");
+    if (!d.localModel || !useModel.checked) return;
+    pending = true;
+    submit.setAttribute("aria-disabled", "true");
+    modelStatus.textContent = "Asking the local model…";
+    const messages = {
+      fallback: "Local model unavailable. Showing deterministic analysis.",
+      busy: "Local model is busy. Showing deterministic analysis.",
+      stale:
+        "Evidence changed. Refresh the incident before asking the model again.",
+      "outside-scope":
+        "The question needs supporting evidence. Showing deterministic analysis.",
+      disabled: "Local model mode is off. Showing deterministic analysis.",
+    };
+    try {
+      const r = await fetch("/api/v1/incidents/" + d.id + "/hypotheses", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Vibe-Analysis": "1" },
+        body: JSON.stringify({
+          question: input,
+          version: d.localModel.version,
+        }),
+        signal: AbortSignal.timeout(17000),
+      });
+      if (!r.ok) throw new Error("Local model request failed.");
+      const result = await r.json();
+      if (result.state === "suggested" && Array.isArray(result.hypotheses)) {
+        renderFindings(findings, {
+          ...answer,
+          modelHypotheses: result.hypotheses,
+        });
+        modelStatus.textContent =
+          "Local model suggestions are ready. Review their evidence.";
+      } else
+        modelStatus.textContent = messages[result.state] ?? messages.fallback;
+    } catch {
+      modelStatus.textContent = messages.fallback;
+    } finally {
+      pending = false;
+      submit.removeAttribute("aria-disabled");
+    }
   };
-  analysis.append(form, findings, status);
+  analysis.append(form, modelStatus, findings, status);
   panel.append(analysis);
   const ledger = el("section", undefined, "evidence");
   ledger.append(

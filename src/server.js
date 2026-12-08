@@ -1,3 +1,9 @@
+import {
+  evidenceVersion,
+  localModelConfig,
+  modelAssistant,
+} from "./local-model.js";
+import { validQuestion } from "../public/investigation.js";
 import { isOtlp, otlpPlan, otlpError } from "./otel.js";
 import http from "node:http";
 import {
@@ -63,6 +69,7 @@ export function config(env, demo) {
     days: numeric(env.VIBE_RETENTION_DAYS, 7, 1, 90),
     daily: numeric(env.VIBE_DAILY_LIMIT, 10000, 1, 100000),
     capacity: numeric(env.VIBE_MAX_EVENTS, 30000, 1, 100000),
+    localModel: demo ? null : localModelConfig(env),
   };
 }
 async function payload(req) {
@@ -83,7 +90,8 @@ async function payload(req) {
   }
 }
 export function makeServer(options) {
-  const { demo, read, write } = options;
+  const { demo, read, write, localModel } = options;
+  const assist = modelAssistant(localModel);
   if (!demo) mkdirSync(dirname(options.path), { recursive: true, mode: 0o700 });
   const store = new Store(options.path, options);
   if (demo) seed(store);
@@ -138,7 +146,10 @@ export function makeServer(options) {
               : store.ingest(value);
           return json(result.duplicate ? 200 : 201, result);
         }
-        if (otlp || req.method !== "GET")
+        const modelRoute =
+          req.method === "POST" &&
+          /^\/api\/v1\/incidents\/([a-f0-9]{24})\/hypotheses$/.exec(route);
+        if (otlp || (req.method !== "GET" && !modelRoute))
           throw new InputError("Method unavailable.", 405);
         if (!demo) {
           const header = req.headers.authorization ?? "";
@@ -146,6 +157,37 @@ export function makeServer(options) {
             res.setHeader("WWW-Authenticate", challenge);
             throw new InputError("Reader credential required.", 401);
           }
+        }
+        if (modelRoute) {
+          const origin = req.headers.origin;
+          requireInput(
+            req.headers["x-vibe-analysis"] === "1" &&
+              (!origin ||
+                origin === "http://" + host ||
+                origin === "https://" + host) &&
+              req.headers["sec-fetch-site"] !== "cross-site",
+            "Same-origin analysis request required.",
+            403,
+          );
+          if (!localModel || demo) return json(200, { state: "disabled" });
+          const data = await payload(req);
+          requireInput(
+            data &&
+              typeof data === "object" &&
+              Object.keys(data).length === 2 &&
+              validQuestion(data.question) &&
+              typeof data.version === "string" &&
+              /^[a-f0-9]{64}$/.test(data.version),
+            "Invalid analysis request.",
+          );
+          return json(
+            200,
+            await assist(
+              store.detail(modelRoute[1]),
+              data.question,
+              data.version,
+            ),
+          );
         }
         if (files.has(route)) {
           const { type, data } = files.get(route);
@@ -173,6 +215,9 @@ export function makeServer(options) {
           }
           return json(200, {
             ...detail,
+            ...(localModel && !demo
+              ? { localModel: { version: evidenceVersion(detail) } }
+              : {}),
             bundle: makeBundle(detail.events, detail.context),
           });
         }

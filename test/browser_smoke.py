@@ -57,6 +57,7 @@ def demo(browser, url, folder):
         page.goto(url)
         expect(page.get_by_role("heading", name="Upstream timeout")).to_be_visible()
         expect(page.locator("#total")).to_have_text("80")
+        expect(page.get_by_role("checkbox", name="Ask local model for hypotheses")).to_have_count(0)
         page.get_by_role("textbox", name="Ask about this incident").fill("How did a successful request compare?")
         page.get_by_role("button", name="Investigate", exact=True).click()
         expect(page.get_by_role("heading", name="Successful-request comparison")).to_be_visible()
@@ -194,6 +195,44 @@ def catalog_pages(browser, folder):
     print("Mobile inbox: next/previous cursor navigation, focus and full catalog search passed.")
 
 
+def model_assisted(browser, folder):
+    with launch(["node", "test/model-peer.js"], {}) as peer:
+        read, write = secrets.token_hex(32), secrets.token_hex(32)
+        env = {"VIBE_READ_TOKEN": read, "VIBE_INGEST_TOKEN": write,
+               "VIBE_DB": str(Path(folder, "model.sqlite")), "VIBE_LOCAL_MODEL": "sample:local",
+               "VIBE_LOCAL_MODEL_PORT": peer.rsplit(":",1)[1], "VIBE_LOCAL_MODEL_TIMEOUT_MS": "1500"}
+        with launch(["npm","start"], env) as url:
+            subprocess.run(["npm","run","sample"],check=True,capture_output=True,
+                           env={**os.environ,**env,"PORT": url.rsplit(":",1)[1]})
+            for width, height in [(1440, 920), (390, 844), (320, 740)]:
+                page = browser.new_page(viewport={"width":width,"height":height},
+                    http_credentials={"username":"viewer","password":read})
+                page.goto(url)
+                expect(page.get_by_role("heading",name="Upstream timeout")).to_be_visible()
+                expect(page.get_by_text("Local model available",exact=False)).to_be_visible()
+                toggle=page.get_by_role("checkbox",name="Ask local model for hypotheses")
+                expect(toggle).not_to_be_checked()
+                toggle.focus()
+                page.keyboard.press("Space")
+                expect(toggle).to_be_checked()
+                question=page.get_by_role("textbox",name="Ask about this incident")
+                question.fill("What was slow?")
+                question.press("Enter")
+                expect(page.get_by_text("Local model suggestions are ready.",exact=False)).to_be_visible()
+                model=page.locator(".finding").filter(has_text="Model hypotheses")
+                expect(model).to_contain_text("failed stage may account")
+                model.get_by_role("link",name="Show evidence E1").click()
+                expect(page.locator("#evidence-E1 summary")).to_be_focused()
+                assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+                audit(page,f"local model hypotheses {width}x{height}")
+                question.press("Enter")
+                expect(page.get_by_text("Local model unavailable.",exact=False)).to_be_visible()
+                expect(model).to_have_count(0)
+                expect(page.get_by_text("The request returned HTTP 504",exact=False)).to_be_visible()
+                page.close()
+    print("Local inference: keyboard opt-in, cited hypotheses, responsive UI and server fallback passed.")
+
+
 if __name__ == "__main__":
     chrome = os.environ.get("CHROME_BIN") or shutil.which("chromium") or shutil.which("google-chrome")
     with TemporaryDirectory() as folder, sync_playwright() as p:
@@ -203,5 +242,6 @@ if __name__ == "__main__":
                 demo(browser, url, folder)
             live(browser, folder)
             catalog_pages(browser, folder)
+            model_assisted(browser, folder)
         finally:
             browser.close()

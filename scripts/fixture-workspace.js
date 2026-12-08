@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 
 export async function startFixtureWorkspace(
   dbPath,
-  { daily = 10_000, capacity = 30_000 } = {},
+  { daily = 10_000, capacity = 30_000, modelEnv = {} } = {},
 ) {
   const read = randomBytes(32).toString("hex");
   const write = randomBytes(32).toString("hex");
@@ -17,6 +17,7 @@ export async function startFixtureWorkspace(
     [fileURLToPath(new URL("../src/server.js", import.meta.url))],
     {
       env: {
+        ...modelEnv,
         PORT: "0",
         VIBE_DB: dbPath,
         VIBE_READ_TOKEN: read,

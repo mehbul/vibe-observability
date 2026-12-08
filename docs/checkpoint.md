@@ -71,6 +71,10 @@ The private setup CLI, 16 Node regression tests, desktop and mobile Chromium, ax
 
 Run `node --test test/otel.test.js`, `python3 test/browser_smoke.py` and `python3 test/worker_smoke.py`. The private HTTP entry accepted a synthetic OTLP JSON failure, matching successful request and coded log on SQLite and the local D1 emulator. The same fixtures exercised role denials, body and record caps, invalid JSON, partial success, idempotency, and omission of URLs, raw IDs and log bodies. SQLite additionally exercised the shared quota response. Chromium verified the public `npm run private:otel-sample` onboarding path and its successful-request citation. [Supported fields and exporter settings](opentelemetry.md)
 
+## Optional local model checkpoint
+
+Run `node --test test/local-model.test.js` and `python3 test/browser_smoke.py`. The private Node entry point was tested with a real HTTP mock on numeric loopback. The default issued no model requests. The opt-in path sent only the projected evidence, rejected unknown and unsupported references, oversized and malformed output, redirects and timeouts, and preserved the baseline. Chromium tested keyboard opt-in, citation focus, fallback and accessibility at three viewport sizes. MCP and Workers remain deterministic. [Setup and limits](investigation.md#optional-local-model-hypotheses)
+
 ## Remaining release work
 
 A real Cloudflare account, custom domain, remote D1, live free-plan enforcement and scheduled retention under production traffic have not been exercised. Load, D1 restoration, client-specific MCP configuration and assistive-technology compatibility need installation-specific verification. Use the deployment checklist before connecting sensitive workloads. [Operations](operations.md)

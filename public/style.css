@@ -691,3 +691,23 @@ footer {
   border-radius: 5px;
   font: 13px/1.5 var(--mono);
 }
+
+.question-form .local-model-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  margin-top: 8px;
+}
+.local-model-option input {
+  margin: 0;
+  width: 17px;
+  height: 17px;
+}
+.local-model-status {
+  color: var(--muted);
+  font-size: 13px;
+}
+.local-model-status:empty {
+  margin: 0;
+}
