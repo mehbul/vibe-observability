@@ -1,0 +1,50 @@
+# Release candidate checkpoint
+
+Branch `feat/evidence-workbench` started at `593beef` on main. Use `git log --oneline main..HEAD` after checking out the branch. The implementation checkpoints are:
+
+| Commit | Verified increment |
+| --- | --- |
+| 921d032 | Reviewed, pinned and re-ran the project-local Codex skills bootstrap |
+| 9e9b65e | SQLite SDK-to-browser investigation, copy, export, offline replay and restart tests |
+| a4812b4 | Two SQL migrations, shared transaction/retention plans, optional Workers/D1 implementation and emulator verification |
+| 153c962 | Official stdio MCP client exercises discovery and evidence tools, CI covers both backends |
+
+## Resume from a clean clone
+
+```sh
+git switch feat/evidence-workbench
+git status --short --branch
+git log -5 --oneline
+node --version
+npm test
+npm run replay -- fixtures/example.json
+npm run demo
+```
+
+Use the Node version in `.node-version`. Open `http://127.0.0.1:3000` while the demo runs. In a second shell, use the following checks for the optional targets. They use only temporary synthetic data. Stop the demo with Ctrl-C when finished.
+
+```sh
+npm ci --prefix agent --ignore-scripts --no-audit --no-fund
+node agent/test.mjs
+npm ci --prefix cloudflare --ignore-scripts --no-audit --no-fund
+python3 -m venv /tmp/vibe-qa
+/tmp/vibe-qa/bin/pip install --only-binary=:all: -r test/requirements.txt
+/tmp/vibe-qa/bin/python test/browser_smoke.py
+/tmp/vibe-qa/bin/python test/worker_smoke.py
+```
+
+Both Python checks require Chromium or Google Chrome on PATH, or set `CHROME_BIN` to an installed executable. For the optional development skills, use `sh tools/skills/bootstrap.sh`. Installed skill text is excluded from Git. [Review and pins](skills.md)
+
+## Local test evidence
+
+On December 8, 2026, Node 24.22.3 and Chromium in the Codex cloud environment exercised this branch.
+
+- All ten Node tests passed, including idempotent concurrent SDK retries, cross-role denials, rejected inputs, snapshot privacy, retention, quotas, and v1-to-v2 database migration with existing rows.
+- Chromium passed search, empty results, keyboard selection, evidence anchor focus, copy, download, replay and refresh at 1440×920, 390×844 and 320×740. The private browser session started empty, accepted a fictional SDK event, displayed its span and preserved the group across restart.
+- Both D1 migrations applied under pinned Wrangler 4.171.1. The Worker ran locally with protected static assets, distinct reader/writer capabilities, idempotent ingest and conflict handling. Chromium loaded the investigation and exported a replayable fixture. The local scheduled handler was invoked.
+- The pinned official MCP SDK client launched a real stdio subprocess, initialized, discovered two read-only tools, filtered the inbox, inspected cited evidence and rejected an invalid ID.
+- The fictional demo screenshot came from the running browser entry. The chart total was confirmed against 80 seeded events.
+
+## Remaining release work
+
+A real Cloudflare account, custom domain, remote D1, live free-plan enforcement and scheduled retention under production traffic have not been exercised. Load, backup restoration, client-specific MCP configuration and assistive-technology compatibility need installation-specific verification. Use the deployment checklist before connecting sensitive workloads. [Operations](operations.md)

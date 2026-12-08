@@ -1,0 +1,65 @@
+# Telemetry and agent contract
+
+## Intake
+
+Import `capture` and `send` from `src/sdk.js` in a Node application. Supply only registered labels and structured fields. Use an explicitly configured, operator-owned HTTPS origin or local loopback. The SDK has a four-second timeout and disables redirects. Capture once, then reuse the same object on bounded transport retries. Keep failures in telemetry delivery off your application's critical request path.
+
+```js
+import { capture, send } from "./src/sdk.js";
+
+const event = capture({
+  service: "checkout-api", route: "/checkout", method: "POST",
+  release: "v2.9.0", kind: "timeout", status: 504, durationMs: 2410,
+  spans: [{ stage: "upstream", durationMs: 2389, outcome: "error" }]
+});
+await send("http://127.0.0.1:3000", process.env.VIBE_INGEST_TOKEN, event);
+```
+
+`POST /api/v1/events` accepts one `application/json` document of at most 8 KiB, with an ingest Bearer token. The SDK adds a UUID eventId, 32-hex traceId (or accepts the application's trace ID), and UTC occurredAt timestamp. Allowed fields are exact. The request schema accepts failures with status 400–599 and duration 0–600,000 ms. A timestamp must fall within retention with up to one minute of future skew. Up to eight child spans describe duration and outcome (`ok` or `error`) for handler, database, upstream, queue or serialize. Child duration cannot exceed request duration. Methods are GET, POST, PATCH, PUT or DELETE. Kinds are timeout, capacity, invalid_response or missing_resource. Service, release and route must match the operator's catalog.
+
+Groups use service, method, route template and error kind. A new release stays in the same group. The IDs used for retry and trace correlation are hashed before storage. Retained event IDs have a content digest for conflict detection. A matching retry costs no additional quota. Its deduplication guarantee expires with the record. The budget and retained count update in the same transaction as the event.
+
+| HTTP | Meaning |
+| --- | --- |
+| 201 / 200 | Accepted / previously accepted, with incident ID and duplicate flag |
+| 400 / 413 / 415 | Invalid fields, oversized body or unsupported format |
+| 401 / 403 | Credential or intake mode/origin denied |
+| 409 | Same event ID submitted with different content |
+| 429 | Workspace daily or retained limit reached. Wait for reset/expiry or lower sampling upstream. |
+| 5xx | Service or storage unavailable. Retry the identical event with backoff and a finite budget. |
+
+## Reading evidence
+
+Use the reader Bearer token with the same origin. The browser also supports HTTP Basic, username `viewer`. Only the local, ephemeral demo permits anonymous reads. API responses use no-store.
+
+| GET endpoint | Response |
+| --- | --- |
+| /api/v1/incidents | Up to 200 groups ordered by latest occurrence, a truncation flag, and 24 hourly UTC counts |
+| /api/v1/incidents/{id} | Latest 12 retained events, timestamp, release, route, pseudonymous trace reference, child spans, observations, hypotheses and an export projection for this exact snapshot |
+| /api/v1/incidents/{id}/bundle | Current snapshot projected to the portable v1 fixture format |
+
+The deterministic analyzer cites the latest request, a failed child span when present, and examples across releases when present in the sample. Hypotheses propose a local comparison and remain explicitly uncertain. E1, E2 and later references belong to the displayed snapshot. The browser copies a brief with private workspace labels and local evidence. Review it before sharing with an external coding agent.
+
+Export drops trace, event and incident identifiers, absolute timestamps, service names, releases and routes. It retains a fixed error/method/status vocabulary, rounds timing down to 50 ms and age down to whole minutes, and includes at most twelve events. The download reflects the evidence currently on screen. The output is a reduced debugging fixture. Review the remaining failure pattern before sharing. Run `npm run replay -- path/to/vibe-fixture.json` on an authorized local fixture. Replay validates its schema and renders an offline evidence report. It performs no HTTP requests, shell commands, code execution from a bundle, or changes to a workspace.
+
+## Read-only MCP for coding agents
+
+With a local demo or private workspace running, install the optional official TypeScript SDK dependency using `npm ci --prefix agent --ignore-scripts --no-audit --no-fund`. Register a stdio server in your coding agent with the command `node` and one argument, the absolute path to `agent/server.mjs`. Set `VIBE_PORT` if the workspace uses a port other than 3000. For a private workspace, pass only `VIBE_READ_TOKEN` via the client's environment or secret manager. A forwarded private workspace must terminate on the configured loopback port. The tools have fixed GET routes, a three-second timeout, a response size limit and no redirect support.
+
+Example client configuration using fictional demo data:
+
+```json
+{
+  "mcpServers": {
+    "vibe": {
+      "command": "node",
+      "args": ["/absolute/path/to/vibe-observability/agent/server.mjs"],
+      "env": { "VIBE_PORT": "3000" }
+    }
+  }
+}
+```
+
+The client can call `list_incidents` with an optional substring, then `investigate_incident` with the returned ID. A list returns at most 25 items from the visible inbox and reports truncation. The investigation returns observations, hypotheses, and the evidence needed to check each reference. Tool calls can disclose those results to the coding agent you configure. No credential or matching workspace data is sent to an inference provider by Vibe itself.
+
+Try asking your agent “Find checkout failures. Show the observed request and failed span, cite their evidence IDs, and distinguish any hypothesis.” To verify discovery and both tools without an agent account, run `node agent/test.mjs`. [MCP tools specification](https://modelcontextprotocol.io/specification/2025-11-25/server/tools)

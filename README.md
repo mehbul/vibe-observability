@@ -4,7 +4,34 @@
 
 Vibe Observability is an open-source observability and debugging platform for people shipping software with Claude Code, Codex, Cursor, Google Antigravity, and similar tools. It helps a developer go from “something broke” to a useful explanation, a reproducible path, and a safe fix without having to become an observability specialist first.
 
-> **Project status: idea and repository foundation.** The product implementation has not started yet. The first milestone is to choose and build a small, working end-to-end slice with contributors.
+**First release candidate.** A working single-workspace incident inbox with structured failures, trace evidence, a read-only coding-agent interface and offline fixture replay.
+
+## Try the demo
+
+Install Node 24.22.3, then run this from the repository root:
+
+```sh
+npm run demo
+```
+
+Open **http://127.0.0.1:3000**. The demo seeds 80 fictional failures across four groups in memory. Choose **Upstream timeout**, follow **E1** to its failed span, then use **Copy agent brief** or **Export redacted bundle**. Replay your download locally:
+
+```sh
+npm run replay -- ~/Downloads/vibe-fixture.json
+```
+
+The demo requires no account, dependency install or inference key. For an already-shipped fixture, run `npm run replay -- fixtures/example.json`.
+
+![Fictional incident workspace with 80 failures, a selected checkout timeout, and cited trace evidence](docs/images/incident-workspace.png)
+
+## Run it with your own app
+
+Use the Node SDK to capture a failed request and its child spans. One private workspace uses an ingest credential for writers and a separate credential for readers. The Node service stores data in local SQLite. A second target runs the same workflow on Cloudflare Workers and D1. Both use the same grouping, quota and evidence rules. The local emulator and self-hosted entry points are covered by the verification suite.
+
+- [Private setup, hosted option, free-tier tradeoffs and deployment checklist](docs/operations.md)
+- [SDK, HTTP API, export format and read-only MCP tools](docs/telemetry.md)
+- [Pinned Codex skill bootstrap and review](docs/skills.md)
+- [Resume checkpoint and test commands](docs/checkpoint.md)
 
 ## The problem
 
@@ -20,16 +47,9 @@ Vibe Observability aims to make production debugging feel natural in both a dash
 - **Work where code is written.** Offer agent-friendly context through documented APIs and MCP, with integrations for Claude Code, Codex, Cursor, and Google Antigravity.
 - **Keep operators in control.** Use least-privilege access, explicit data retention, redaction, and human approval before any production-changing action.
 
-## Intended first release
+## First release scope
 
-The initial release should prove one complete workflow before broadening the platform:
-
-1. Capture structured application errors and request traces through a small SDK or OpenTelemetry-compatible intake.
-2. Group related failures and show the request, release, and service context needed to investigate them.
-3. Provide an evidence-linked AI explanation and a copyable prompt or MCP tool result for a coding agent.
-4. Let a developer export a redacted issue bundle for local reproduction.
-
-The exact stack and deployment model are open design questions. Keep the first implementation small, self-hostable, and friendly to a single developer or small team.
+A structured intake event contains a failing request and up to eight typed child spans. The inbox groups related failures across releases. Selecting a group shows recent trace evidence, a deterministic investigation with citations, and a separate hypothesis to check. An optional MCP server lets a coding agent discover groups and inspect their evidence. The redacted bundle preserves a synthetic timing and status pattern for offline replay.
 
 ## Design principles
 
@@ -41,7 +61,7 @@ The exact stack and deployment model are open design questions. Keep the first i
 
 ## Repository map
 
-This repository currently contains the product brief and agent guidance. Application code, architecture decisions, and deployment instructions will be added as the first implementation takes shape.
+`src/` contains the SDK, HTTP service, shared validation and query plans. `public/` contains the dashboard. `migrations/` is shared by SQLite and D1. `cloudflare/` contains the optional Worker and its pinned CLI. `agent/` contains the optional MCP server. `fixtures/`, `scripts/` and `test/` contain the sample catalog, replay tool and verification suite.
 
 ## Contributing
 
