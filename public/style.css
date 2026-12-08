@@ -612,3 +612,43 @@ footer {
 #pages button:disabled {
   cursor: default;
 }
+
+.question-form {
+  margin: 15px 0;
+}
+.question-form label {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+}
+.question-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.question-controls input {
+  flex: 1 1 180px;
+  width: 100%;
+  min-width: 0;
+  border: 1px solid #a9b5c8;
+  border-radius: 6px;
+  padding: 8px 10px;
+  color: var(--ink);
+}
+.question-controls button {
+  font-size: 13px;
+}
+.answer-focus {
+  font-size: 14px;
+  margin: 12px 0 4px;
+}
+.investigation-status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

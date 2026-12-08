@@ -64,6 +64,10 @@ def main():
                     assert api.post(path,data={**event,"durationMs":2500},headers=auth).status == 409
                     assert api.get("/api/v1/incidents",headers=auth).status == 401
                     reader = {"Authorization":"Bearer "+read}
+                    success = {key:event[key] for key in ("service", "release", "route", "method", "occurredAt")}
+                    success.update(type="success",eventId=str(uuid.uuid4()),status=200,durationMs=250)
+                    assert api.post("/api/v1/signals",data=success,headers=auth).status == 201
+                    assert api.get("/api/v1/incidents/"+first.json()["incident"],headers=reader).json()["context"][0]["ref"] == "S1"
                     scoped = api.get("/api/v1/incidents?q=checkout&limit=1",headers=reader)
                     assert scoped.ok and len(scoped.json()["incidents"]) == 1
                     assert api.get("/api/v1/incidents?q=absent",headers=reader).json()["incidents"] == []

@@ -34,8 +34,68 @@ export function capture(fields) {
     })),
   };
 }
+export function captureLog({
+  service,
+  release,
+  traceId,
+  stage,
+  severity,
+  code,
+  occurredAt,
+}) {
+  return {
+    type: "log",
+    eventId: randomUUID(),
+    occurredAt: occurredAt ?? new Date().toISOString(),
+    service,
+    release,
+    traceId,
+    stage,
+    severity,
+    code,
+  };
+}
+export function captureDeployment({
+  service,
+  release,
+  previousRelease,
+  occurredAt,
+}) {
+  return {
+    type: "deployment",
+    eventId: randomUUID(),
+    occurredAt: occurredAt ?? new Date().toISOString(),
+    service,
+    release,
+    previousRelease,
+  };
+}
+export function captureSuccess({
+  service,
+  release,
+  route,
+  method,
+  status,
+  durationMs,
+  occurredAt,
+}) {
+  return {
+    type: "success",
+    eventId: randomUUID(),
+    occurredAt: occurredAt ?? new Date().toISOString(),
+    service,
+    release,
+    route,
+    method,
+    status,
+    durationMs,
+  };
+}
 export async function send(endpoint, token, event) {
-  const url = new URL("/api/v1/events", endpoint);
+  const path = ["log", "deployment", "success"].includes(event?.type)
+    ? "/api/v1/signals"
+    : "/api/v1/events";
+  const url = new URL(path, endpoint);
   if (
     !(
       url.protocol === "https:" ||

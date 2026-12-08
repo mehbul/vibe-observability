@@ -49,6 +49,20 @@ try {
   const finding = JSON.parse(d.content[0].text);
   assert.equal(finding.events.length, 12);
   assert.deepEqual(finding.hypotheses[0].refs, ["E1"]);
+  const compared = await client.callTool({
+    name: "investigate_incident",
+    arguments: {
+      id: incidents[0].id,
+      question: "How did a successful request compare?",
+    },
+  });
+  const answer = JSON.parse(compared.content[0].text);
+  assert(
+    answer.observations.some(
+      (item) => item.refs.includes("S1") && item.refs.includes("E1"),
+    ),
+  );
+  assert.equal(answer.context.find((item) => item.ref === "S1").status, 200);
   await assert.rejects(
     client.callTool({
       name: "investigate_incident",

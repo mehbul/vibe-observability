@@ -1,3 +1,4 @@
+import { signalPlan } from "../src/signals.js";
 import catalog from "../fixtures/catalog.json";
 import { InputError, makeBundle, requireInput } from "../src/model.js";
 import {
@@ -17,7 +18,12 @@ import {
 
 // Conservative hard bounds for a single Free-plan workspace.
 const options = { catalog, days: 7, daily: 1000, capacity: 5000 };
-const staticFiles = new Set(["/", "/style.css", "/app.js"]);
+const staticFiles = new Set([
+  "/",
+  "/style.css",
+  "/app.js",
+  "/investigation.js",
+]);
 const json = (data, status = 200, extra = {}) =>
   Response.json(data, { status, headers: { ...securityHeaders, ...extra } });
 async function run(db, plan) {
@@ -64,7 +70,10 @@ export default {
         throw new InputError("Resource unavailable.", 404);
       const path = url.pathname,
         auth = req.headers.get("authorization") ?? "";
-      if (req.method === "POST" && path === "/api/v1/events") {
+      if (
+        req.method === "POST" &&
+        ["/api/v1/events", "/api/v1/signals"].includes(path)
+      ) {
         requireInput(
           !req.headers.has("origin"),
           "Use the server-side SDK.",
@@ -74,7 +83,11 @@ export default {
         const value = await parseEvent(req);
         const result = await run(
           env.DB,
-          ingestPlan(value, options, Date.now()),
+          (path === "/api/v1/signals" ? signalPlan : ingestPlan)(
+            value,
+            options,
+            Date.now(),
+          ),
         );
         return json(result, result.duplicate ? 200 : 201);
       }
@@ -108,7 +121,7 @@ export default {
         env.DB,
         detailPlan(match[1], options, Date.now()),
       );
-      const bundle = makeBundle(detail.events);
+      const bundle = makeBundle(detail.events, detail.context);
       if (match[2])
         return json(bundle, 200, {
           "Content-Disposition": 'attachment; filename="vibe-fixture.json"',

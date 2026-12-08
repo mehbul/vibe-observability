@@ -30,6 +30,7 @@ Use the Node SDK to capture a failed request and its child spans. One private wo
 
 - [Private setup, hosted option, free-tier tradeoffs and deployment checklist](docs/operations.md)
 - [SDK, HTTP API, export format and read-only MCP tools](docs/telemetry.md)
+- [Evidence-backed investigation and comparison telemetry](docs/investigation.md)
 - [Pinned Codex skill bootstrap and review](docs/skills.md)
 - [Resume checkpoint and test commands](docs/checkpoint.md)
 

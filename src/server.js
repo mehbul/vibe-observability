@@ -17,6 +17,7 @@ import { InputError, makeBundle, requireInput } from "./model.js";
 const assets = new Map([
   ["/", ["index.html", "text/html"]],
   ["/app.js", ["app.js", "text/javascript"]],
+  ["/investigation.js", ["investigation.js", "text/javascript"]],
   ["/style.css", ["style.css", "text/css"]],
 ]);
 const numeric = (v, fallback, min, max) => {
@@ -111,11 +112,18 @@ export function makeServer(options) {
             403,
           );
         const route = req.url;
-        if (req.method === "POST" && route === "/api/v1/events") {
+        if (
+          req.method === "POST" &&
+          ["/api/v1/events", "/api/v1/signals"].includes(route)
+        ) {
           requireInput(!demo, "Demo intake is read-only.", 403);
           requireInput(!req.headers.origin, "Use the server-side SDK.", 403);
           writer(req.headers.authorization ?? "", write);
-          const result = store.ingest(await payload(req));
+          const value = await payload(req);
+          const result =
+            route === "/api/v1/signals"
+              ? store.ingestSignal(value)
+              : store.ingest(value);
           return json(result.duplicate ? 200 : 201, result);
         }
         if (req.method !== "GET")
@@ -149,9 +157,12 @@ export function makeServer(options) {
               "Content-Disposition",
               'attachment; filename="vibe-fixture.json"',
             );
-            return json(200, makeBundle(detail.events));
+            return json(200, makeBundle(detail.events, detail.context));
           }
-          return json(200, { ...detail, bundle: makeBundle(detail.events) });
+          return json(200, {
+            ...detail,
+            bundle: makeBundle(detail.events, detail.context),
+          });
         }
         throw new InputError("Resource unavailable.", 404);
       } catch (error) {

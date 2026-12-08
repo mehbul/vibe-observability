@@ -1,3 +1,4 @@
+import { contextStatements, correlate } from "./signals.js";
 // Each plan is executed in a single SQLite transaction, including on D1.
 import {
   cases,
@@ -59,8 +60,9 @@ export function detailPlan(id, options, now) {
     FROM events WHERE incident=? AND occurred>? ORDER BY occurred DESC,id LIMIT 12`,
       [id, now - options.days * day],
     ],
+    ...contextStatements(id, now - options.days * day),
   ];
-  function result([rows]) {
+  function result([rows, logs, deployments, successes]) {
     if (!rows.length)
       throw new InputError("Incident unavailable or expired.", 404);
     const events = rows.map((r, i) => ({
@@ -69,7 +71,14 @@ export function detailPlan(id, options, now) {
       ref: "E" + (i + 1),
       spans: JSON.parse(r.spans),
     }));
-    return { id, title: cases[events[0].kind], events, ...investigate(events) };
+    const context = correlate(logs, deployments, successes, events[0]);
+    return {
+      id,
+      title: cases[events[0].kind],
+      events,
+      context,
+      ...investigate(events, context),
+    };
   }
   return { statements, result };
 }
@@ -77,6 +86,10 @@ export function pruneStatements(options, now, limit) {
   return [
     [
       "DELETE FROM events WHERE id IN (SELECT id FROM events WHERE occurred<=? ORDER BY occurred LIMIT ?)",
+      [now - options.days * day, limit],
+    ],
+    [
+      "DELETE FROM signals WHERE id IN (SELECT id FROM signals WHERE occurred<=? ORDER BY occurred LIMIT ?)",
       [now - options.days * day, limit],
     ],
     ["DELETE FROM intake_budget WHERE bucket < ?", [Math.floor(now / day)]],

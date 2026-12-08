@@ -1,4 +1,6 @@
 import { createHash } from "node:crypto";
+import { investigate } from "../public/investigation.js";
+export { investigate };
 
 export class InputError extends Error {
   constructor(message, status = 400) {
@@ -16,6 +18,15 @@ export const cases = Object.freeze({
   missing_resource: "Resource unavailable",
 });
 export const stages = ["handler", "database", "upstream", "queue", "serialize"];
+export const severities = ["info", "warn", "error"];
+export const logCodes = [
+  "retry_scheduled",
+  "deadline_exceeded",
+  "pool_wait",
+  "dependency_unavailable",
+  "invalid_payload",
+  "resource_missing",
+];
 export const methods = ["GET", "POST", "PATCH", "PUT", "DELETE"];
 export const hash = (value) => createHash("sha256").update(value).digest("hex");
 export const day = 86_400_000;
@@ -33,6 +44,36 @@ export function shape(value, keys) {
     "Unexpected or missing fields. Send only fields in the v1 schema.",
   );
 }
+export function traceKey(traceId) {
+  requireInput(
+    typeof traceId === "string" &&
+      /^[a-f0-9]{32}$/i.test(traceId) &&
+      !/^0+$/.test(traceId),
+    "Invalid trace ID.",
+  );
+  return hash(traceId.toLowerCase());
+}
+export function identity(value, catalog, now, days) {
+  requireInput(
+    typeof value.eventId === "string" && uuid.test(value.eventId),
+    "Invalid event ID.",
+  );
+  const occurred =
+    typeof value.occurredAt === "string" ? Date.parse(value.occurredAt) : NaN;
+  requireInput(
+    typeof value.occurredAt === "string" &&
+      /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{3})?Z$/.test(value.occurredAt) &&
+      occurred > now - days * day &&
+      occurred <= now + 60_000,
+    "Timestamp outside the intake window.",
+  );
+  requireInput(
+    catalog.services.includes(value.service) &&
+      catalog.releases.includes(value.release),
+    "Use registered service and release labels.",
+  );
+  return { id: hash(value.eventId.toLowerCase()), occurred };
+}
 export function normalize(value, catalog, now, days) {
   shape(value, [
     "eventId",
@@ -47,28 +88,11 @@ export function normalize(value, catalog, now, days) {
     "durationMs",
     "spans",
   ]);
+  const { id, occurred } = identity(value, catalog, now, days);
+  const trace = traceKey(value.traceId);
   requireInput(
-    typeof value.eventId === "string" &&
-      uuid.test(value.eventId) &&
-      typeof value.traceId === "string" &&
-      /^[0-9a-f]{32}$/i.test(value.traceId) &&
-      !/^0+$/.test(value.traceId),
-    "Invalid event or trace ID.",
-  );
-  const occurred =
-    typeof value.occurredAt === "string" ? Date.parse(value.occurredAt) : NaN;
-  requireInput(
-    typeof value.occurredAt === "string" &&
-      /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{3})?Z$/.test(value.occurredAt) &&
-      occurred > now - days * day &&
-      occurred <= now + 60_000,
-    "Timestamp outside the intake window.",
-  );
-  requireInput(
-    catalog.services.includes(value.service) &&
-      catalog.routes.includes(value.route) &&
-      catalog.releases.includes(value.release),
-    "Use registered service, route template and release labels.",
+    catalog.routes.includes(value.route),
+    "Use a registered route template.",
   );
   requireInput(
     typeof value.kind === "string" &&
@@ -110,9 +134,9 @@ export function normalize(value, catalog, now, days) {
     24,
   );
   return {
-    id: hash(value.eventId.toLowerCase()),
+    id,
     incident,
-    trace: hash(value.traceId.toLowerCase()),
+    trace,
     service,
     route,
     method,
@@ -125,85 +149,164 @@ export function normalize(value, catalog, now, days) {
   };
 }
 
-export function investigate(events) {
-  if (!events.length) return { observations: [], hypotheses: [] };
-  const first = events[0];
-  const refs = ["E1"];
-  const observations = [
-    {
-      text: `The latest sampled request returned HTTP ${first.status} after ${first.duration} ms on ${first.release}.`,
-      refs,
-    },
-  ];
-  const failed = first.spans
-    .filter((s) => s.outcome === "error")
-    .sort((a, b) => b.durationMs - a.durationMs)[0];
-  if (failed)
-    observations.push({
-      text: `The ${failed.stage} span recorded an error and lasted ${failed.durationMs} ms.`,
-      refs,
-    });
-  const previous = events.findIndex((e) => e.release !== first.release);
-  if (previous > 0) {
-    observations.push({
-      text: `The same failure group appears in ${first.release} and ${events[previous].release}.`,
-      refs: ["E1", "E" + (previous + 1)],
-    });
-  }
-  const hypotheses = [
-    {
-      text: failed
-        ? `The ${failed.stage} stage may help explain this failure. Compare it with a successful request from the same release.`
-        : "The request record does not isolate the failing stage. Compare a successful trace on this route.",
-      refs,
-    },
-  ];
-  return { observations, hypotheses };
-}
-export function makeBundle(events) {
-  // Replace operator-defined strings, identifiers and absolute times before crossing the export boundary.
+export function makeBundle(events, context = []) {
   const newest = events[0].occurred;
-  return {
-    schema: "vibe.fixture.v1",
+  const releases = [...new Set(events.map((e) => e.release))];
+  const extended = context.length > 0 || releases.length > 1;
+  const bundle = {
+    schema: extended ? "vibe.fixture.v2" : "vibe.fixture.v1",
     events: events.map((e) => ({
       ageSeconds: Math.floor((newest - e.occurred) / 60000) * 60,
+      ...(extended ? { releaseSlot: releases.indexOf(e.release) } : {}),
       kind: e.kind,
       method: e.method,
       status: e.status,
       durationMs: Math.floor(e.duration / 50) * 50,
-      spans: e.spans.map((s) => ({
-        ...s,
-        durationMs: Math.floor(s.durationMs / 50) * 50,
+      spans: e.spans.map(({ stage, outcome, durationMs }) => ({
+        stage,
+        outcome,
+        durationMs: Math.floor(durationMs / 50) * 50,
       })),
     })),
   };
+  if (extended)
+    bundle.context = context.map((signal) => ({
+      type: signal.type,
+      offsetSeconds: Math.trunc((signal.occurred - newest) / 60000) * 60,
+      ...(signal.type === "log"
+        ? { severity: signal.severity, stage: signal.stage, code: signal.code }
+        : {}),
+      ...(signal.type === "success"
+        ? {
+            status: signal.status,
+            durationMs: Math.floor(signal.duration / 50) * 50,
+          }
+        : {}),
+      ...(signal.type === "deployment" &&
+      releases.includes(signal.previousRelease)
+        ? { previousSlot: releases.indexOf(signal.previousRelease) }
+        : {}),
+    }));
+  return bundle;
+}
+
+function replayContext(signals) {
+  requireInput(
+    Array.isArray(signals) && signals.length <= 6,
+    "Expected at most six contextual records.",
+  );
+  let logs = 0,
+    deployments = 0,
+    successes = 0;
+  return signals.map((s) => {
+    requireInput(
+      ["deployment", "log", "success"].includes(s?.type),
+      "Invalid fixture signal type.",
+    );
+    const common = {
+      type: s.type,
+      service: "fixture",
+      release: "fixture-release-0",
+    };
+    if (s.type === "log") {
+      shape(s, ["type", "offsetSeconds", "severity", "stage", "code"]);
+      requireInput(
+        ++logs <= 4 &&
+          integer(s.offsetSeconds, -300, 300) &&
+          severities.includes(s.severity) &&
+          stages.includes(s.stage) &&
+          logCodes.includes(s.code),
+        "Invalid log projection.",
+      );
+      return {
+        ...common,
+        occurred: s.offsetSeconds * 1000,
+        ref: "L" + logs,
+        stage: s.stage,
+        severity: s.severity,
+        code: s.code,
+      };
+    }
+    if (s.type === "success") {
+      shape(s, ["type", "offsetSeconds", "status", "durationMs"]);
+      requireInput(
+        ++successes === 1 &&
+          integer(s.offsetSeconds, -3600, 0) &&
+          integer(s.status, 200, 299) &&
+          integer(s.durationMs, 0, 600000),
+        "Invalid successful-request projection.",
+      );
+      return {
+        ...common,
+        occurred: s.offsetSeconds * 1000,
+        ref: "S1",
+        status: s.status,
+        duration: s.durationMs,
+      };
+    }
+    const hasSlot = Object.hasOwn(s, "previousSlot");
+    shape(s, ["type", "offsetSeconds", ...(hasSlot ? ["previousSlot"] : [])]);
+    requireInput(
+      !hasSlot || integer(s.previousSlot, 1, 11),
+      "Invalid previous release slot.",
+    );
+    requireInput(
+      ++deployments === 1 && integer(s.offsetSeconds, -86400, 0),
+      "Invalid deployment projection.",
+    );
+    return {
+      ...common,
+      occurred: s.offsetSeconds * 1000,
+      ref: "D1",
+      previousRelease: hasSlot
+        ? "fixture-release-" + s.previousSlot
+        : "fixture-previous-release",
+    };
+  });
 }
 export function replay(bundle) {
-  shape(bundle, ["schema", "events"]);
+  const extended = bundle?.schema === "vibe.fixture.v2";
+  shape(
+    bundle,
+    extended ? ["schema", "events", "context"] : ["schema", "events"],
+  );
   requireInput(
-    bundle.schema === "vibe.fixture.v1" &&
+    (extended || bundle.schema === "vibe.fixture.v1") &&
       Array.isArray(bundle.events) &&
       bundle.events.length > 0 &&
       bundle.events.length <= 12,
-    "Expected a v1 fixture containing 1–12 events.",
+    "Expected a supported fixture containing 1–12 events.",
   );
   let previous = 0;
   const events = bundle.events.map((e, i) => {
-    shape(e, ["ageSeconds", "kind", "method", "status", "durationMs", "spans"]);
+    shape(e, [
+      "ageSeconds",
+      "kind",
+      "method",
+      "status",
+      "durationMs",
+      "spans",
+      ...(extended ? ["releaseSlot"] : []),
+    ]);
     requireInput(
       integer(e.ageSeconds, previous, 91 * 86400) &&
-        (i !== 0 || e.ageSeconds === 0),
-      "Invalid evidence order.",
+        (i !== 0 || e.ageSeconds === 0) &&
+        (!extended ||
+          (integer(e.releaseSlot, 0, 11) && (i !== 0 || e.releaseSlot === 0))),
+      "Invalid evidence order or release slot.",
     );
     previous = e.ageSeconds;
-    // Reuse the intake validator with entirely synthetic identifiers and local labels.
+    const release = extended
+      ? "fixture-release-" + e.releaseSlot
+      : "fixture-release";
+    // Validate synthetic records identically to intake. Relative times remain relative to E1.
     const fake = {
       eventId: "00000000-0000-4000-8000-000000000001",
       traceId: "1".repeat(32),
       occurredAt: new Date(0).toISOString(),
       service: "fixture",
       route: "/fixture",
-      release: "fixture-release",
+      release,
       method: e.method,
       kind: e.kind,
       status: e.status,
@@ -212,17 +315,16 @@ export function replay(bundle) {
     };
     const row = normalize(
       fake,
-      {
-        services: ["fixture"],
-        routes: ["/fixture"],
-        releases: ["fixture-release"],
-      },
+      { services: ["fixture"], routes: ["/fixture"], releases: [release] },
       0,
       1,
     );
     return {
       ref: `E${i + 1}`,
       offsetSeconds: -e.ageSeconds,
+      occurred: -e.ageSeconds * 1000,
+      service: row.service,
+      route: row.route,
       kind: row.kind,
       method: row.method,
       status: row.status,
@@ -231,5 +333,11 @@ export function replay(bundle) {
       spans: JSON.parse(row.spans),
     };
   });
-  return { mode: "offline fixture", events, ...investigate(events) };
+  const context = extended ? replayContext(bundle.context) : [];
+  return {
+    mode: "offline fixture",
+    events,
+    context,
+    ...investigate(events, context),
+  };
 }

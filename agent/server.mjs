@@ -1,3 +1,8 @@
+import {
+  investigate,
+  validQuestion,
+  questionLimit,
+} from "../public/investigation.js";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import {
@@ -30,10 +35,13 @@ const definitions = [
   {
     name: "investigate_incident",
     description:
-      "Read up to twelve events for one failure group, with observed facts, hypotheses and evidence references.",
+      "Ask about timing, releases, correlated logs, successful requests or evidence coverage in one incident snapshot. Returns cited observations, hypotheses, evidence limits and their sources.",
     inputSchema: {
       type: "object",
-      properties: { id: { type: "string", pattern: "^[a-f0-9]{24}$" } },
+      properties: {
+        id: { type: "string", pattern: "^[a-f0-9]{24}$" },
+        question: { type: "string", maxLength: questionLimit },
+      },
       required: ["id"],
       additionalProperties: false,
     },
@@ -111,21 +119,20 @@ server.setRequestHandler(CallToolRequestSchema, async ({ params }) => {
       };
     } else if (params.name === "investigate_incident") {
       if (
-        Object.keys(args).length !== 1 ||
+        Object.keys(args).some((k) => k !== "id" && k !== "question") ||
+        !validQuestion(args.question === undefined ? "" : args.question) ||
         typeof args.id !== "string" ||
         !/^[a-f0-9]{24}$/.test(args.id)
       )
         invalid();
-      const { id, title, events, observations, hypotheses } = await read(
-        "/" + args.id,
-      );
+      const { id, title, events, context = [] } = await read("/" + args.id);
       result = {
         id,
         title,
         analysis: "deterministic",
         events,
-        observations,
-        hypotheses,
+        context,
+        ...investigate(events, context, args.question),
       };
     } else invalid();
     return { content: [{ type: "text", text: JSON.stringify(result) }] };

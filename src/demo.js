@@ -55,7 +55,7 @@ export function seed(store) {
         .update(service + "-" + i)
         .digest("hex");
       const durationMs = base + ((i * 37) % 171);
-      store.ingest({
+      const record = {
         eventId: `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4000-8000-${hex.slice(12, 24)}`,
         traceId: hex.slice(0, 32),
         occurredAt: new Date(
@@ -72,7 +72,52 @@ export function seed(store) {
           { stage: "handler", durationMs: 18, outcome: "ok" },
           { stage, durationMs: durationMs - 21, outcome: "error" },
         ],
-      });
+      };
+      store.ingest(record);
+      // The first two checkout records can share a timestamp. Attach a log
+      // to each trace so either deterministic E1 tie-break has context.
+      if (i <= 1)
+        store.ingestSignal({
+          type: "log",
+          eventId: record.eventId.replace("-4000-", "-4001-"),
+          service,
+          release: record.release,
+          traceId: record.traceId,
+          occurredAt: record.occurredAt,
+          stage,
+          severity: "warn",
+          code: {
+            timeout: "deadline_exceeded",
+            capacity: "pool_wait",
+            invalid_response: "invalid_payload",
+            missing_resource: "resource_missing",
+          }[kind],
+        });
+      if (i === 0)
+        store.ingestSignal({
+          type: "success",
+          eventId: record.eventId.replace("-4000-", "-4003-"),
+          service,
+          release: record.release,
+          route,
+          method,
+          status: 200,
+          durationMs: Math.floor(base / 10),
+          occurredAt: new Date(
+            Date.parse(record.occurredAt) - 120000,
+          ).toISOString(),
+        });
+      if (i === 0)
+        store.ingestSignal({
+          type: "deployment",
+          eventId: record.eventId.replace("-4000-", "-4002-"),
+          service,
+          release: record.release,
+          previousRelease: "v2.8.1",
+          occurredAt: new Date(
+            Date.parse(record.occurredAt) - 1800000,
+          ).toISOString(),
+        });
     }
   }
 }

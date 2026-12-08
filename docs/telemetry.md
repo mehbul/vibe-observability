@@ -28,6 +28,8 @@ Groups use service, method, route template and error kind. A new release stays i
 | 429 | Workspace daily or retained limit reached. Wait for reset/expiry or lower sampling upstream. |
 | 5xx | Service or storage unavailable. Retry the identical event with backoff and a finite budget. |
 
+See [comparison telemetry](investigation.md) for successful requests, structured logs and deployment markers.
+
 ## Reading evidence
 
 Use the reader Bearer token with the same origin. The browser also supports HTTP Basic, username `viewer`. Only the local, ephemeral demo permits anonymous reads. API responses use no-store.
@@ -40,7 +42,7 @@ Use the reader Bearer token with the same origin. The browser also supports HTTP
 
 See the [incident catalog](catalog.md) for search, pagination and measured database costs.
 
-The deterministic analyzer cites the latest request, a failed child span when present, and examples across releases when present in the sample. Hypotheses propose a local comparison and remain explicitly uncertain. E1, E2 and later references belong to the displayed snapshot. The browser copies a brief with private workspace labels and local evidence. Review it before sharing with an external coding agent.
+The deterministic analyzer cites the latest request, failed child spans, and any eligible log, deployment or successful-request context. Hypotheses propose a local comparison and remain explicitly uncertain. E1, E2 and later references belong to the displayed snapshot. The browser copies a brief with private workspace labels and local evidence. Review it before sharing with an external coding agent.
 
 Export drops trace, event and incident identifiers, absolute timestamps, service names, releases and routes. It retains a fixed error/method/status vocabulary, rounds timing down to 50 ms and age down to whole minutes, and includes at most twelve events. The download reflects the evidence currently on screen. The output is a reduced debugging fixture. Review the remaining failure pattern before sharing. Run `npm run replay -- path/to/vibe-fixture.json` on an authorized local fixture. Replay validates its schema and renders an offline evidence report. It performs no HTTP requests, shell commands, code execution from a bundle, or changes to a workspace.
 

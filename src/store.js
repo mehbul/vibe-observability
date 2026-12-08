@@ -6,10 +6,12 @@ import {
   detailPlan,
   pruneStatements,
 } from "./queries.js";
+import { signalPlan } from "./signals.js";
 export const migrations = [
   "001-events.sql",
   "002-meter.sql",
   "003-catalog.sql",
+  "004-signals.sql",
 ];
 
 export class Store {
@@ -72,6 +74,9 @@ export class Store {
   }
   ingest(value) {
     return this.execute(ingestPlan(value, this, this.clock()), true);
+  }
+  ingestSignal(value) {
+    return this.execute(signalPlan(value, this, this.clock()), true);
   }
   overview(params) {
     return this.execute(overviewPlan(this, this.clock(), params));
