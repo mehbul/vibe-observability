@@ -21,6 +21,16 @@ jobs:
       - run: node scripts/load-workspace.js 1000 8
       - run: npm ci --prefix test/a11y --ignore-scripts --no-audit --no-fund
       - run: npm run replay -- fixtures/example.json
+      - name: Verify OpenTelemetry with the pinned official Collector
+        run: |
+          collector_dir="$(mktemp -d)"
+          trap 'rm -rf "$collector_dir"' EXIT
+          curl --fail --silent --show-error --location --max-time 40 --max-filesize 15000000 \
+            https://github.com/open-telemetry/opentelemetry-collector-releases/releases/download/v0.166.0/otelcol-otlp_0.166.0_linux_amd64.tar.gz \
+            --output "$collector_dir/collector.tar.gz"
+          printf '%s  %s\n' 6297c34a70e4ac5444f40ceadfc85c69a09eeac5a45e1d77acb78fe5d139ef0d "$collector_dir/collector.tar.gz" | sha256sum --check -
+          tar -xzf "$collector_dir/collector.tar.gz" -C "$collector_dir" otelcol-otlp
+          node test/collector-smoke.js "$collector_dir/otelcol-otlp"
       - name: Exercise the demo and private workspace in Chromium
         run: |
           python3 -m venv "$RUNNER_TEMP/vibe-qa"

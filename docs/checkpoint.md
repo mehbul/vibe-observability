@@ -75,6 +75,12 @@ Run `node --test test/otel.test.js`, `python3 test/browser_smoke.py` and `python
 
 Run `node --test test/local-model.test.js` and `python3 test/browser_smoke.py`. The private Node entry point was tested with a real HTTP mock on numeric loopback. The default issued no model requests. The opt-in path sent only the projected evidence, rejected unknown and unsupported references, oversized and malformed output, redirects and timeouts, and preserved the baseline. Chromium tested keyboard opt-in, citation focus, fallback and accessibility at three viewport sizes. MCP and Workers remain deterministic. [Setup and limits](investigation.md#optional-local-model-hypotheses)
 
+## Final pre-staging sweep
+
+The official Linux x86-64 Collector `otelcol-otlp` 0.166.0 forwarded the trace and log fixtures into SQLite using OTLP/HTTP JSON. The authenticated reader API confirmed deduplication and cited log and success evidence. The Worker passed Wrangler's account-free bundle dry run. The local emulator denied requests without the required role for static assets, incident routes, the SDK and both OTLP routes. [Collector gate](opentelemetry.md#reproduce-the-official-collector-release-gate) · [Private staging and rollback](staging.md)
+
+No local Ollama executable, model installation or container image was available. The official Linux x86-64 Ollama 0.40.21 runtime archive is 1,678,084,821 bytes before model weights. The sweep skipped the download and retained the transport-mock verification.
+
 ## Remaining release work
 
 A real Cloudflare account, custom domain, remote D1, live free-plan enforcement and scheduled retention under production traffic have not been exercised. Load, D1 restoration, client-specific MCP configuration and assistive-technology compatibility need installation-specific verification. Use the deployment checklist before connecting sensitive workloads. [Operations](operations.md)

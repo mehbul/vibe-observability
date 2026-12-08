@@ -48,8 +48,12 @@ def main():
         with local_worker(tmp,wrangler,config,env,variables,read,write) as url:
             with sync_playwright() as p:
                 api = p.request.new_context(base_url=url)
-                assert api.get("/").status == 401
-                assert api.get("/app.js").status == 401
+                for protected in ("/", "/index.html", "/app.js", "/style.css", "/investigation.js",
+                                  "/api/v1/incidents", "/api/v1/incidents/" + ("a" * 24),
+                                  "/api/v1/incidents/" + ("a" * 24) + "/bundle"):
+                    assert api.get(protected, max_redirects=0).status == 401, protected
+                for intake in ("/api/v1/events", "/api/v1/signals", "/v1/traces", "/v1/logs"):
+                    assert api.post(intake, data={}).status == 401, intake
                 path="/api/v1/events"
                 event = {"eventId":str(uuid.uuid4()), "traceId":uuid.uuid4().hex,
                          "occurredAt":datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00","Z"),
@@ -63,6 +67,7 @@ def main():
                 assert api.post(path,data=event,headers=auth).json()["duplicate"]
                 assert api.post(path,data={**event,"durationMs":2500},headers=auth).status == 409
                 assert api.get("/api/v1/incidents",headers=auth).status == 401
+                assert api.get("/style.css",headers=auth).status == 401
                 reader = {"Authorization":"Bearer "+read}
                 success = {key:event[key] for key in ("service", "release", "route", "method", "occurredAt")}
                 success.update(type="success",eventId=str(uuid.uuid4()),status=200,durationMs=250)

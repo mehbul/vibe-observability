@@ -34,7 +34,7 @@ cloudflare/node_modules/.bin/wrangler dev --config cloudflare/wrangler.json --lo
 
 Before starting dev, create a private `cloudflare/.dev.vars` with distinct read and ingest tokens as above. Set its permissions to 0600. The checked-in database UUID is a local placeholder. Local state is ignored by Git. Open the local Worker URL, authenticate as `viewer`, then run `PORT=8787 npm run sample` with the matching ingest token in the shell. The automated Worker smoke test provisions its own temporary secrets, database and port.
 
-For an operator-approved hosted installation:
+For an operator-approved hosted installation, use the [private staging runbook](staging.md) for the account and hostname authorization, protected smoke test and rollback commands.
 
 - Confirm the Cloudflare account is on Workers Free, review existing account-wide usage, and read the pricing table below. The checked-in config disables workers.dev, preview URLs and Worker observability. Build from a reviewed commit.
 - Create a dedicated D1 database in the chosen account. Copy `cloudflare/wrangler.json` to ignored `cloudflare/wrangler.private.json` and substitute its database ID. Configure an owned hostname/route there. Register your safe label catalog in a private build if you change the example.

@@ -35,10 +35,14 @@ exporters:
       Authorization: "Bearer ${env:VIBE_INGEST_TOKEN}"
 ```
 
-Use HTTPS when the Collector and workspace are on separate hosts. The example above is an exporter fragment for a loopback installation. The tested client is the repository's synthetic HTTP JSON sender.
+Use HTTPS when the Collector and workspace are on separate hosts. The example above is an exporter fragment for a loopback installation. Verification uses the repository's synthetic HTTP client and the official Collector exporter.
 
 ## Response and retries
 
 A completely accepted batch returns HTTP 200 with an empty JSON object. Rejected records in a valid envelope produce HTTP 200 with `partialSuccess` and the rejected count. OTLP clients treat that response as final. An entirely quota-blocked valid batch returns HTTP 429 with `Retry-After`. In a batch that fills the remaining quota, accepted records stay committed and excess records appear in the rejected count. Malformed envelopes, unsupported encodings, and oversized batches return an error before admission. Repeating an unchanged accepted export does not consume extra accepted-record quota. Duplicate trace identity is scoped to the projected failure or success type. Coded logs with the same projected identity are treated as a retry.
 
 Both server runtimes only store the allowlisted projection and make no outbound request using telemetry data.
+
+## Reproduce the official Collector release gate
+
+The pinned Linux x86-64 `otelcol-otlp` 0.166.0 binary forwarded the fixture through the configured HTTP JSON exporter into SQLite. Use the official `otelcol-otlp_0.166.0_linux_amd64.tar.gz` release asset with SHA-256 `6297c34a70e4ac5444f40ceadfc85c69a09eeac5a45e1d77acb78fe5d139ef0d`, extract its executable, then run `node test/collector-smoke.js /absolute/path/to/otelcol-otlp`. The test starts both processes on loopback, retries trace and log exports, and checks linked evidence and redaction through the reader API. [Official Collector release](https://github.com/open-telemetry/opentelemetry-collector-releases/releases/tag/v0.166.0)
