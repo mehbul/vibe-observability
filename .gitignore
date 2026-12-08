@@ -6,3 +6,6 @@ skills-lock.json
 .env.*
 *.sqlite*
 __pycache__/
+.wrangler/
+.dev.vars*
+cloudflare/wrangler.private.json

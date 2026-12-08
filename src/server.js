@@ -1,5 +1,12 @@
 import http from "node:http";
-import { timingSafeEqual, createHash } from "node:crypto";
+import {
+  challenge,
+  credentials,
+  reader,
+  writer,
+  securityHeaders,
+  mediaType,
+} from "./access.js";
 import { mkdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { resolve, dirname } from "node:path";
@@ -12,10 +19,6 @@ const assets = new Map([
   ["/app.js", ["app.js", "text/javascript"]],
   ["/style.css", ["style.css", "text/css"]],
 ]);
-const equal = (a, b) =>
-  timingSafeEqual(
-    ...[a, b].map((s) => createHash("sha256").update(s).digest()),
-  );
 const numeric = (v, fallback, min, max) => {
   const n = Number(v ?? fallback);
   if (!Number.isSafeInteger(n) || n < min || n > max)
@@ -47,16 +50,7 @@ export function config(env, demo) {
   }
   const read = env.VIBE_READ_TOKEN,
     write = env.VIBE_INGEST_TOKEN;
-  if (
-    !demo &&
-    (![read, write].every(
-      (s) => typeof s === "string" && /^[!-~]{32,256}$/.test(s),
-    ) ||
-      equal(read, write))
-  )
-    throw new Error(
-      "Set distinct VIBE_READ_TOKEN and VIBE_INGEST_TOKEN values of 32–256 printable characters.",
-    );
+  if (!demo) credentials(read, write);
   return {
     demo,
     port,
@@ -70,16 +64,7 @@ export function config(env, demo) {
   };
 }
 async function payload(req) {
-  requireInput(
-    req.headers["content-type"]?.split(";")[0].trim() === "application/json",
-    "Send application/json.",
-    415,
-  );
-  requireInput(
-    !req.headers["content-encoding"],
-    "Compressed intake is unsupported.",
-    415,
-  );
+  mediaType(req.headers["content-type"], req.headers["content-encoding"]);
   const chunks = [];
   let size = 0;
   for await (const chunk of req.iterator({ destroyOnReturn: false })) {
@@ -115,13 +100,8 @@ export function makeServer(options) {
         res.writeHead(status, { "Content-Type": "application/json" });
         res.end(JSON.stringify(body));
       };
-      res.setHeader("Cache-Control", "no-store");
-      res.setHeader("X-Content-Type-Options", "nosniff");
-      res.setHeader("Referrer-Policy", "no-referrer");
-      res.setHeader(
-        "Content-Security-Policy",
-        "default-src 'self'; style-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
-      );
+      for (const [name, value] of Object.entries(securityHeaders))
+        res.setHeader(name, value);
       try {
         const host = req.headers.host ?? "";
         if (demo)
@@ -134,11 +114,7 @@ export function makeServer(options) {
         if (req.method === "POST" && route === "/api/v1/events") {
           requireInput(!demo, "Demo intake is read-only.", 403);
           requireInput(!req.headers.origin, "Use the server-side SDK.", 403);
-          requireInput(
-            equal(req.headers.authorization ?? "", "Bearer " + write),
-            "Ingest credential required.",
-            401,
-          );
+          writer(req.headers.authorization ?? "", write);
           const result = store.ingest(await payload(req));
           return json(result.duplicate ? 200 : 201, result);
         }
@@ -146,13 +122,8 @@ export function makeServer(options) {
           throw new InputError("Method unavailable.", 405);
         if (!demo) {
           const header = req.headers.authorization ?? "";
-          const basic =
-            "Basic " + Buffer.from("viewer:" + read).toString("base64");
-          if (!(equal(header, "Bearer " + read) || equal(header, basic))) {
-            res.setHeader(
-              "WWW-Authenticate",
-              'Basic realm="Vibe workspace", charset="UTF-8"',
-            );
+          if (!reader(header, read)) {
+            res.setHeader("WWW-Authenticate", challenge);
             throw new InputError("Reader credential required.", 401);
           }
         }

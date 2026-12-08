@@ -1,0 +1,131 @@
+import catalog from "../fixtures/catalog.json";
+import { InputError, makeBundle, requireInput } from "../src/model.js";
+import {
+  challenge,
+  credentials,
+  reader,
+  writer,
+  securityHeaders,
+  mediaType,
+} from "../src/access.js";
+import {
+  ingestPlan,
+  overviewPlan,
+  detailPlan,
+  pruneStatements,
+} from "../src/queries.js";
+
+// Conservative hard bounds for a single Free-plan workspace.
+const options = { catalog, days: 7, daily: 1000, capacity: 5000 };
+const staticFiles = new Set(["/", "/style.css", "/app.js"]);
+const json = (data, status = 200, extra = {}) =>
+  Response.json(data, { status, headers: { ...securityHeaders, ...extra } });
+async function run(db, plan) {
+  const rows = await db.batch(
+    plan.statements.map(([sql, params]) => db.prepare(sql).bind(...params)),
+  );
+  return plan.result(rows.map((r) => r.results));
+}
+async function parseEvent(req) {
+  mediaType(
+    req.headers.get("content-type"),
+    req.headers.get("content-encoding"),
+  );
+  requireInput(req.body, "Missing event body.");
+  const stream = req.body.getReader(),
+    buffer = new Uint8Array(8192);
+  let size = 0;
+  try {
+    for (;;) {
+      const { done, value } = await stream.read();
+      if (done) break;
+      if (size + value.length > buffer.length) {
+        await stream.cancel();
+        throw new InputError("Event exceeds 8 KiB.", 413);
+      }
+      buffer.set(value, size);
+      size += value.length;
+    }
+  } finally {
+    stream.releaseLock();
+  }
+  try {
+    return JSON.parse(new TextDecoder().decode(buffer.subarray(0, size)));
+  } catch {
+    throw new InputError("Invalid JSON.");
+  }
+}
+export default {
+  async fetch(req, env) {
+    try {
+      credentials(env.VIBE_READ_TOKEN, env.VIBE_INGEST_TOKEN);
+      const url = new URL(req.url);
+      if (url.search) throw new InputError("Resource unavailable.", 404);
+      const path = url.pathname,
+        auth = req.headers.get("authorization") ?? "";
+      if (req.method === "POST" && path === "/api/v1/events") {
+        requireInput(
+          !req.headers.has("origin"),
+          "Use the server-side SDK.",
+          403,
+        );
+        writer(auth, env.VIBE_INGEST_TOKEN);
+        const value = await parseEvent(req);
+        const result = await run(
+          env.DB,
+          ingestPlan(value, options, Date.now()),
+        );
+        return json(result, result.duplicate ? 200 : 201);
+      }
+      if (req.method !== "GET")
+        throw new InputError("Method unavailable.", 405);
+      if (!reader(auth, env.VIBE_READ_TOKEN))
+        return json({ error: "Reader credential required." }, 401, {
+          "WWW-Authenticate": challenge,
+        });
+      if (staticFiles.has(path)) {
+        // Static assets never need the authorization header.
+        const asset = await env.ASSETS.fetch(new Request(url.origin + path));
+        const response = new Response(asset.body, asset);
+        for (const [key, value] of Object.entries(securityHeaders))
+          response.headers.set(key, value);
+        return response;
+      }
+      if (path === "/api/v1/incidents")
+        return json({
+          demo: false,
+          ...(await run(env.DB, overviewPlan(options, Date.now()))),
+        });
+      const match = /^\/api\/v1\/incidents\/([0-9a-f]{24})(\/bundle)?$/.exec(
+        path,
+      );
+      if (!match) throw new InputError("Resource unavailable.", 404);
+      const detail = await run(
+        env.DB,
+        detailPlan(match[1], options, Date.now()),
+      );
+      const bundle = makeBundle(detail.events);
+      if (match[2])
+        return json(bundle, 200, {
+          "Content-Disposition": 'attachment; filename="vibe-fixture.json"',
+        });
+      return json({ ...detail, bundle });
+    } catch (error) {
+      if (error instanceof InputError)
+        return json({ error: error.message }, error.status);
+      return json(
+        {
+          error:
+            "Workspace unavailable. Check credentials, D1 migrations and provider limits.",
+        },
+        503,
+      );
+    }
+  },
+  async scheduled(_controller, env) {
+    const statements = pruneStatements(options, Date.now(), 500);
+    await env.DB.batch(
+      statements.map(([sql, args]) => env.DB.prepare(sql).bind(...args)),
+    );
+  },
+};

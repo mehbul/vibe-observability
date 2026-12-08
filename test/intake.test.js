@@ -1,6 +1,7 @@
 import test from "node:test";
+import { DatabaseSync } from "node:sqlite";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { once } from "node:events";
@@ -8,7 +9,7 @@ import { get as httpGet } from "node:http";
 import { randomUUID, randomBytes } from "node:crypto";
 import { config, makeServer } from "../src/server.js";
 import { capture, send } from "../src/sdk.js";
-import { makeBundle, replay, day } from "../src/model.js";
+import { makeBundle, replay, day, normalize, hash } from "../src/model.js";
 import { Store } from "../src/store.js";
 
 const defaults = config({}, true);
@@ -248,4 +249,69 @@ test("demo is read-only, local-host restricted, seeded and account-free", async 
     (await fetch(url + "/api/v1/events", { method: "POST" })).status,
     403,
   );
+});
+
+test("upgrade from schema v1 preserves its rows, daily budget and storage ceiling", (t) => {
+  const path = temporary(t),
+    db = new DatabaseSync(path),
+    now = Date.now();
+  db.exec(
+    readFileSync(
+      new URL("../migrations/001-events.sql", import.meta.url),
+      "utf8",
+    ),
+  );
+  db.exec("PRAGMA user_version=1");
+  const row = normalize(sample(), defaults.catalog, now, 7);
+  const digest = hash(JSON.stringify(row));
+  db.prepare("INSERT INTO events VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)").run(
+    row.id,
+    row.incident,
+    row.trace,
+    row.service,
+    row.route,
+    row.kind,
+    row.release,
+    row.method,
+    row.status,
+    row.duration,
+    row.spans,
+    row.occurred,
+    now,
+    digest,
+  );
+  db.prepare("INSERT INTO intake_budget VALUES (?,1)").run(
+    Math.floor(now / day),
+  );
+  db.close();
+  const migrated = new Store(path, { ...defaults, capacity: 1 });
+  t.after(() => migrated.db.close());
+  assert.equal(
+    migrated.db.prepare("PRAGMA user_version").get().user_version,
+    2,
+  );
+  assert.equal(migrated.detail(row.incident).events.length, 1);
+  assert.equal(
+    migrated.db.prepare("SELECT used FROM storage_meter").get().used,
+    1,
+  );
+  assert.equal(
+    migrated.db.prepare("SELECT used FROM intake_budget").get().used,
+    1,
+  );
+  assert.throws(() => migrated.ingest(sample()), { status: 429 });
+});
+test("SDK capture drops unstructured request and span attributes", () => {
+  const event = sample({
+    body: "private-field",
+    spans: [
+      {
+        stage: "handler",
+        durationMs: 1,
+        outcome: "ok",
+        headers: "private-field",
+      },
+    ],
+  });
+  assert(!JSON.stringify(event).includes("private-field"));
 });

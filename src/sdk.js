@@ -14,6 +14,8 @@ export function capture(fields) {
     spans = [],
     traceId,
   } = fields;
+  if (!Array.isArray(spans) || spans.length > 8)
+    throw new Error("Capture at most eight child spans.");
   return {
     eventId: randomUUID(),
     traceId: traceId ?? randomUUID().replaceAll("-", ""),
@@ -25,7 +27,11 @@ export function capture(fields) {
     status,
     release,
     durationMs,
-    spans,
+    spans: spans.map(({ stage, outcome, durationMs }) => ({
+      stage,
+      outcome,
+      durationMs,
+    })),
   };
 }
 export async function send(endpoint, token, event) {
