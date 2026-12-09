@@ -19,6 +19,7 @@ import { fileURLToPath } from "node:url";
 import { resolve, dirname } from "node:path";
 import { Store } from "./store.js";
 import { seed } from "./demo.js";
+import { loadSourceMap, sourceConnections } from "./source-map.js";
 import { InputError, makeBundle, requireInput } from "./model.js";
 
 const assets = new Map([
@@ -70,6 +71,13 @@ export function config(env, demo) {
     daily: numeric(env.VIBE_DAILY_LIMIT, 10000, 1, 100000),
     capacity: numeric(env.VIBE_MAX_EVENTS, 30000, 1, 100000),
     localModel: demo ? null : localModelConfig(env),
+    sourceMap: loadSourceMap(
+      demo
+        ? new URL("../fixtures/sources.json", import.meta.url)
+        : env.VIBE_SOURCE_MAP,
+      catalog,
+      demo,
+    ),
   };
 }
 async function payload(req) {
@@ -90,7 +98,7 @@ async function payload(req) {
   }
 }
 export function makeServer(options) {
-  const { demo, read, write, localModel } = options;
+  const { demo, read, write, localModel, sourceMap } = options;
   const assist = modelAssistant(localModel);
   if (!demo) mkdirSync(dirname(options.path), { recursive: true, mode: 0o700 });
   const store = new Store(options.path, options);
@@ -114,6 +122,7 @@ export function makeServer(options) {
       };
       for (const [name, value] of Object.entries(securityHeaders))
         res.setHeader(name, value);
+      res.setHeader("X-DNS-Prefetch-Control", "off");
       const route = req.url;
       const otlp = isOtlp(route);
       try {
@@ -215,6 +224,7 @@ export function makeServer(options) {
           }
           return json(200, {
             ...detail,
+            ...sourceConnections(detail, sourceMap),
             ...(localModel && !demo
               ? { localModel: { version: evidenceVersion(detail) } }
               : {}),

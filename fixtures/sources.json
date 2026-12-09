@@ -1,0 +1,24 @@
+[
+  {
+    "service": "checkout-api",
+    "release": "v2.9.0",
+    "repository": "vibe-fictional/shop-checkout",
+    "commit": "be8590e6fca8a5070bbbad1ab49bada47c2df3d5",
+    "locations": [
+      {
+        "route": "/checkout",
+        "method": "POST",
+        "kind": "timeout",
+        "stage": "upstream",
+        "path": "src/payments/gateway-client.ts",
+        "line": 84
+      }
+    ]
+  },
+  {
+    "service": "search-api",
+    "release": "v2.9.0",
+    "repository": "vibe-fictional/shop-search",
+    "commit": "a68c51eb23b8081a2373ea068d78c9f70a930048"
+  }
+]

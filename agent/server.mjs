@@ -35,7 +35,7 @@ const definitions = [
   {
     name: "investigate_incident",
     description:
-      "Ask about timing, releases, correlated logs, successful requests or evidence coverage in one incident snapshot. Returns cited observations, hypotheses, evidence limits and their sources.",
+      "Ask about timing, releases, correlated logs, successful requests or evidence coverage in one incident snapshot. Returns cited observations, hypotheses, evidence limits and configured source connections when available.",
     inputSchema: {
       type: "object",
       properties: {
@@ -125,13 +125,20 @@ server.setRequestHandler(CallToolRequestSchema, async ({ params }) => {
         !/^[a-f0-9]{24}$/.test(args.id)
       )
         invalid();
-      const { id, title, events, context = [] } = await read("/" + args.id);
+      const {
+        id,
+        title,
+        events,
+        context = [],
+        sources,
+      } = await read("/" + args.id);
       result = {
         id,
         title,
         analysis: "deterministic",
         events,
         context,
+        ...(sources === undefined ? {} : { sources }),
         ...investigate(events, context, args.question),
       };
     } else invalid();

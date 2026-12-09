@@ -48,6 +48,15 @@ try {
   });
   const finding = JSON.parse(d.content[0].text);
   assert.equal(finding.events.length, 12);
+  const source = finding.sources.find((item) => item.ref === "E1");
+  assert.equal(source.status, "exact_mapping");
+  assert.equal(source.location.line, 84);
+  assert.equal(source.fictional, true);
+  assert.equal(source.href, undefined);
+  assert.equal(
+    finding.sources.find((item) => item.ref === "D1").status,
+    "configured_commit",
+  );
   assert.deepEqual(finding.hypotheses[0].refs, ["E1"]);
   const compared = await client.callTool({
     name: "investigate_incident",

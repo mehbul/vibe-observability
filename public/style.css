@@ -854,3 +854,11 @@ footer {
     scroll-behavior: auto !important;
   }
 }
+
+.source-evidence {
+  overflow-wrap: anywhere;
+}
+.source-evidence a {
+  color: inherit;
+  text-decoration: underline;
+}

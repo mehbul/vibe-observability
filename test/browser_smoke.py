@@ -78,6 +78,14 @@ def demo(browser, url, folder, token=None):
         if token:
             expect(page.locator("#retention")).to_have_text("Frozen fictional snapshot")
         expect(page.get_by_role("checkbox", name="Ask local model for hypotheses")).to_have_count(0)
+        if not token:
+            page.get_by_role("link", name="Show evidence E1", exact=True).first.click()
+            e1 = page.locator("#evidence-E1")
+            expect(e1.locator("summary")).to_be_focused()
+            expect(e1).to_contain_text("Exact operator mapping for the failed upstream span")
+            expect(e1).to_contain_text("src/payments/gateway-client.ts:84")
+            expect(e1.get_by_role("link")).to_have_count(0)
+            audit(page, f"mapped fictional evidence {width}x{height}")
         suggestion = page.get_by_role("button", name="Compare success", exact=True)
         suggestion.focus()
         page.keyboard.press("Enter")
@@ -119,6 +127,8 @@ def demo(browser, url, folder, token=None):
         assert preview_text.evaluate("element => element.scrollTop") == 0
         brief = preview_text.input_value()
         assert "Hypotheses" in brief and "[E1]" in brief and "search-api" in brief
+        if not token:
+            assert "Configured release commit (fictional)" in brief and "shop-search@" in brief
         audit(page, f"brief dialog {width}x{height}")
         dialog.get_by_role("button", name="Copy agent brief").click()
         expect(dialog.get_by_role("status")).to_contain_text("Agent brief copied")
@@ -140,7 +150,7 @@ def demo(browser, url, folder, token=None):
                                 capture_output=True, text=True)
         replay = json.loads(result.stdout)
         assert replay["mode"] == "offline fixture" and len(replay["events"]) == 12
-        assert "search-api" not in path.read_text()
+        assert "search-api" not in path.read_text() and "shop-search" not in path.read_text()
         page.get_by_role("button", name="Refresh").click()
         expect(page.get_by_role("heading", name="Connection pool exhausted")).to_be_visible()
         assert not errors, errors
@@ -161,6 +171,11 @@ def live(browser, folder):
     setup = ["npm", "run", "setup"]
     completed = subprocess.run(setup,cwd=checkout,env=env,check=True,capture_output=True,text=True)
     root = checkout / ".vibe"
+    mapping = json.loads(Path("fixtures/sources.json").read_text())[:1]
+    mapping[0]["repository"] = "internal-example/private-checkout"
+    source_map = root / "sources.json"
+    source_map.write_text(json.dumps(mapping))
+    env["VIBE_SOURCE_MAP"] = str(source_map)
     reader,writer = root / "reader.env",root / "ingest.env"
     assert root.stat().st_mode & 0o777 == 0o700
     assert all(f.stat().st_mode & 0o777 == 0o600 for f in (reader,writer))
@@ -188,6 +203,15 @@ def live(browser, folder):
         expect(page.locator("#total")).to_have_text("1")
         page.get_by_role("link", name="Show evidence E1", exact=True).first.click()
         expect(page.locator("#evidence-E1")).to_contain_text("2389 ms")
+        source = page.locator("#evidence-E1").get_by_role("link", name=re.compile("Open.*GitHub"))
+        href = "https://github.com/internal-example/private-checkout/blob/" + mapping[0]["commit"] + "/src/payments/gateway-client.ts#L84"
+        expect(source).to_have_attribute("href", href)
+        expect(source).to_have_attribute("rel", "noreferrer")
+        page.get_by_role("button", name="Preview agent brief").click()
+        expect(page.get_by_role("dialog")).to_contain_text("private source locations")
+        brief = page.get_by_role("textbox", name="Agent brief preview").input_value()
+        assert "gateway-client.ts:84" in brief and "[E1]" in brief
+        page.keyboard.press("Escape")
         subprocess.run(["npm", "run", "private:otel-sample"], cwd=checkout, check=True,
                        capture_output=True, env={**env, "PORT": url.rsplit(":", 1)[1]})
         page.get_by_role("button", name="Refresh").click()
