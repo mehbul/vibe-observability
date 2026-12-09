@@ -35,7 +35,7 @@ const definitions = [
   {
     name: "investigate_incident",
     description:
-      "Ask about timing, releases, correlated logs, successful requests or evidence coverage in one incident snapshot. Returns cited observations, hypotheses, evidence limits and configured source connections when available.",
+      "Ask about timing, releases, correlated logs, successful requests or evidence coverage in one incident snapshot. Returns cited observations, hypotheses, evidence limits, bounded request cohorts and configured source connections when available.",
     inputSchema: {
       type: "object",
       properties: {
@@ -130,6 +130,7 @@ server.setRequestHandler(CallToolRequestSchema, async ({ params }) => {
         title,
         events,
         context = [],
+        comparison,
         sources,
       } = await read("/" + args.id);
       result = {
@@ -138,6 +139,7 @@ server.setRequestHandler(CallToolRequestSchema, async ({ params }) => {
         analysis: "deterministic",
         events,
         context,
+        ...(comparison ? { comparison } : {}),
         ...(sources === undefined ? {} : { sources }),
         ...investigate(events, context, args.question),
       };

@@ -18,6 +18,7 @@ jobs:
       - run: npm ci --prefix cloudflare --ignore-scripts --no-audit --no-fund
       - run: node cloudflare/catalog-cost.mjs
       - run: npm test
+      - run: node scripts/benchmark-handoff.js
       - run: node scripts/load-workspace.js 1000 8
       - run: npm ci --prefix test/a11y --ignore-scripts --no-audit --no-fund
       - run: npm run replay -- fixtures/example.json

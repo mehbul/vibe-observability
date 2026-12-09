@@ -12,6 +12,7 @@ export const migrations = [
   "002-meter.sql",
   "003-catalog.sql",
   "004-signals.sql",
+  "005-cohort.sql",
 ];
 
 export class Store {

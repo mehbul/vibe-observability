@@ -95,6 +95,10 @@ The browser smoke test exercises the real local entry point at 1440, 390 and 320
 
 `node --test test/source-map.test.js` exercises the private HTTP reader, write-token denial, fail-closed map validation, exact and ambiguous matches, and absence of configured source data in replay artifacts. The Chromium smoke suite checks fictional mappings and private permalink markup, and `node agent/test.mjs` checks source provenance in stdio MCP. `node scripts/benchmark-incidents.js 20` measures search, evidence and redacted export for three fictional incidents. [Source map contract and measurements](source-connections.md)
 
+## Healthy versus failing cohort checkpoint
+
+Incident detail and read-only MCP compare recent failures and successes for the same release, service, route and method. The browser and brief show sample sizes, the time window, median latency or insufficient-data status, and the evidence rows. Run `npm test`, `node agent/test.mjs`, `python3 test/browser_smoke.py`, and `python3 test/worker_smoke.py`. In the dense local D1 fixture the cohort queries each read 13 rows. Run `node cloudflare/catalog-cost.mjs` and `node scripts/benchmark-handoff.js` for cost and scripted handoff reproduction. [Contract, migration and local measurements](request-cohorts.md)
+
 ## Remaining release work
 
 A real Cloudflare account, custom domain, remote D1, live free-plan enforcement and scheduled retention under production traffic have not been exercised. Load, D1 restoration, client-specific MCP configuration and assistive-technology compatibility need installation-specific verification. Use the deployment checklist before connecting sensitive workloads. [Operations](operations.md)

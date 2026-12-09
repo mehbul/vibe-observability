@@ -3,6 +3,10 @@ import { readFileSync } from "node:fs";
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
 import { catalogFixture } from "../test/catalog-fixture.js";
 import { ingestPlan, overviewPlan } from "../src/queries.js";
+import { normalize } from "../src/model.js";
+import { signalPlan } from "../src/signals.js";
+import { capture, captureSuccess } from "../src/sdk.js";
+import { cohortStatements } from "../src/cohort.js";
 import { migrations } from "../src/store.js";
 
 const miniflare = new Miniflare(
@@ -21,7 +25,9 @@ try {
       "utf8",
     );
     // Keep each trigger body in a single prepared statement.
-    const statements = sql.match(/\s*(?:CREATE TRIGGER[\s\S]*?\nEND;|[^;]+;)/gi);
+    const statements = sql.match(
+      /\s*(?:CREATE TRIGGER[\s\S]*?\nEND;|[^;]+;)/gi,
+    );
     await db.batch(statements.map((statement) => db.prepare(statement.trim())));
   }
   const now = Date.now();
@@ -84,6 +90,67 @@ try {
       next: second.rows,
       search: search.rows,
       miss: miss.rows,
+    }),
+  );
+  const target = inputs[0];
+  const cohortOptions = {
+    ...options,
+    catalog: { ...catalog, releases: ["v1", "v2"] },
+    daily: 20000,
+    capacity: 20000,
+  };
+  const targetId = normalize(
+    target,
+    cohortOptions.catalog,
+    now,
+    options.days,
+  ).incident;
+  async function cohortReads() {
+    const rows = await db.batch(
+      cohortStatements(targetId, now - 7 * 86400000).map(([sql, args]) =>
+        db.prepare(sql).bind(...args),
+      ),
+    );
+    return {
+      reads: rows.map((row) => row.meta.rows_read),
+      lengths: rows.map((row) => row.results.length),
+    };
+  }
+  const sparse = await cohortReads();
+  const count = 4000;
+  for (let offset = 0; offset < count; offset += 100) {
+    const statements = [];
+    for (let i = offset; i < offset + 100; i++) {
+      const occurredAt = new Date(now - (i + 1) * 500).toISOString();
+      const request = { ...target, occurredAt, release: i % 2 ? "v1" : "v2" };
+      const failing = { ...capture(request), occurredAt };
+      const healthy = captureSuccess({
+        ...request,
+        status: 200,
+        durationMs: 70 + (i % 30),
+      });
+      for (const plan of [
+        ingestPlan(failing, cohortOptions, now),
+        signalPlan(healthy, cohortOptions, now),
+      ]) {
+        const [[sql, args]] = plan.statements;
+        statements.push(db.prepare(sql).bind(...args));
+      }
+    }
+    await db.batch(statements);
+  }
+  const dense = await cohortReads();
+  assert.deepEqual(dense.lengths, [9, 9]);
+  assert(dense.reads.every((reads) => reads <= 16));
+  console.log(
+    JSON.stringify({
+      cohort: {
+        addedFailures: count,
+        addedSuccesses: count,
+        sameReleasePerSide: count / 2,
+        sparse,
+        dense,
+      },
     }),
   );
 } finally {

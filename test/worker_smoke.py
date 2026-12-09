@@ -1,6 +1,6 @@
 """Exercise Wrangler's local Workers/D1 runtime and signed-in browser entry."""
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import json
 import os
 from pathlib import Path
@@ -73,8 +73,20 @@ def main():
                 success.update(type="success",eventId=str(uuid.uuid4()),status=200,durationMs=250)
                 assert api.post("/api/v1/signals",data=success,headers=auth).status == 201
                 detail_path = "/api/v1/incidents/" + first.json()["incident"]
+                initial = api.get(detail_path, headers=reader).json()
+                assert initial["comparison"]["state"] == "insufficient"
+                for i in (1, 2):
+                    earlier = datetime.fromisoformat(event["occurredAt"]) - timedelta(seconds=i)
+                    stamp = earlier.isoformat(timespec="milliseconds").replace("+00:00", "Z")
+                    failing = {**event, "eventId": str(uuid.uuid4()), "occurredAt": stamp,
+                               "durationMs": event["durationMs"] + i * 100}
+                    healthy = {**success, "eventId": str(uuid.uuid4()), "occurredAt": stamp,
+                               "durationMs": success["durationMs"] + i * 50}
+                    assert api.post(path, data=failing, headers=auth).status == 201
+                    assert api.post("/api/v1/signals", data=healthy, headers=auth).status == 201
                 snapshot = api.get(detail_path, headers=reader).json()
                 assert snapshot["context"][0]["ref"] == "S1"
+                assert snapshot["comparison"]["medianMs"] == {"failed": 2150, "healthy": 300}
                 scoped = api.get("/api/v1/incidents?q=checkout&limit=1",headers=reader)
                 assert scoped.ok and len(scoped.json()["incidents"]) == 1
                 assert api.get("/api/v1/incidents?q=absent",headers=reader).json()["incidents"] == []
@@ -83,7 +95,11 @@ def main():
                 page=browser.new_page(http_credentials={"username":"viewer","password":read})
                 page.goto(url)
                 expect(page.get_by_role("heading",name="Upstream timeout")).to_be_visible()
-                expect(page.locator("#total")).to_have_text("1")
+                expect(page.locator("#total")).to_have_text("3")
+                cohort = page.get_by_role("region", name="Healthy vs. failing requests")
+                expect(cohort).to_contain_text("Median 2150 ms")
+                cohort.get_by_text("Inspect successful samples", exact=True).click()
+                expect(cohort.get_by_text("S3 ·", exact=False)).to_contain_text("350 ms")
                 page.get_by_role("link",name="Show evidence E1",exact=True).first.click()
                 expect(page.locator("#evidence-E1 ul")).to_contain_text("2000 ms")
                 with page.expect_download() as download:
@@ -113,11 +129,11 @@ def main():
                 assert api.get(detail_path,headers=reader).status == 401
                 auth = {"Authorization":"Bearer "+new_read}
                 assert api.get(detail_path,headers=auth).json() == snapshot
-                assert api.get("/api/v1/incidents",headers=auth).json()["incidents"][0]["count"] == 1
+                assert api.get("/api/v1/incidents",headers=auth).json()["incidents"][0]["count"] == 3
                 writer = {"Authorization":"Bearer "+new_write}
                 assert api.post(path,data=event,headers=writer).json()["duplicate"]
                 assert api.post(path,data={**event,"eventId":str(uuid.uuid4())},headers=writer).status == 201
-                assert api.get("/api/v1/incidents",headers=auth).json()["incidents"][0]["count"] == 2
+                assert api.get("/api/v1/incidents",headers=auth).json()["incidents"][0]["count"] == 4
                 api.dispose()
             subprocess.run(["node","test/otel-http.js"],check=True,env={
                 **env,"VIBE_OTLP_FIXTURE_ORIGIN":url,"VIBE_READ_TOKEN":new_read,"VIBE_INGEST_TOKEN":new_write})

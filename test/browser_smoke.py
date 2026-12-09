@@ -78,6 +78,23 @@ def demo(browser, url, folder, token=None):
         if token:
             expect(page.locator("#retention")).to_have_text("Frozen fictional snapshot")
         expect(page.get_by_role("checkbox", name="Ask local model for hypotheses")).to_have_count(0)
+        cohorts = page.get_by_role("region", name="Healthy vs. failing requests")
+        expect(cohorts).to_contain_text("8 (capped) received samples")
+        expect(cohorts).to_contain_text("5 received samples")
+        expect(cohorts).to_contain_text("Median")
+        expect(cohorts).to_contain_text("production rates")
+        samples = cohorts.get_by_text("Inspect successful samples", exact=True)
+        samples.focus()
+        page.keyboard.press("Enter")
+        expect(cohorts.get_by_text(re.compile(r"^S5 .* HTTP 200"))).to_be_visible()
+        samples.click()
+        if width == 390:
+            order = page.get_by_role("button", name=re.compile("Invalid dependency response"))
+            order.click()
+            expect(cohorts).to_contain_text("Insufficient data")
+            expect(cohorts.get_by_text(re.compile(r"^Median"))).to_have_count(0)
+            page.get_by_role("button", name=re.compile("Upstream timeout")).click()
+            expect(cohorts).to_contain_text("5 received samples")
         if not token:
             page.get_by_role("link", name="Show evidence E1", exact=True).first.click()
             e1 = page.locator("#evidence-E1")
@@ -126,7 +143,7 @@ def demo(browser, url, folder, token=None):
         preview_text = dialog.get_by_role("textbox", name="Agent brief preview")
         assert preview_text.evaluate("element => element.scrollTop") == 0
         brief = preview_text.input_value()
-        assert "Hypotheses" in brief and "[E1]" in brief and "search-api" in brief
+        assert all(text in brief for text in ("Hypotheses", "[E1]", "search-api", "Request cohort comparison", "[F1]", "[S5]"))
         if not token:
             assert "Configured release commit (fictional)" in brief and "shop-search@" in brief
         audit(page, f"brief dialog {width}x{height}")

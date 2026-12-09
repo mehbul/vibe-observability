@@ -26,4 +26,4 @@ Run `node scripts/benchmark-incidents.js 20`. The harness seeds the local demo w
 | Search connection pool saturation | HTTP 503, failed database span, same-release HTTP 200 comparator | Configured commit for `E1` | 3.09 / 4.39 ms |
 | Order worker rejects a queue response | HTTP 502, failed queue span, same-release HTTP 200 comparator | Source unknown for `E1` | 3.18 / 4.75 ms |
 
-Use these scenarios to compare the next healthy-versus-failing increment against the same baseline. The current comparison is a single successful sample per selected failure.
+The same scenarios also exercise the [bounded cohort comparison and offline handoff benchmark](request-cohorts.md).

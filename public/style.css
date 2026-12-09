@@ -862,3 +862,36 @@ footer {
   color: inherit;
   text-decoration: underline;
 }
+
+.comparison {
+  margin-top: 16px;
+  padding: 18px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.comparison h3,
+.comparison h4,
+.comparison p {
+  margin: 0 0 8px;
+}
+.comparison-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr));
+  margin: 12px 0;
+  gap: 12px;
+}
+.comparison-group {
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.comparison-median {
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.comparison summary {
+  cursor: pointer;
+}
+.comparison li {
+  margin-block: 6px;
+}

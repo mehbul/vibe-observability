@@ -178,3 +178,94 @@ test("successful requests and context share daily budget and storage expiry", ()
     s.db.close();
   }
 });
+
+test("private HTTP compares only bounded same-release samples and withholds insufficient medians", async (t) => {
+  const read = randomBytes(32).toString("hex");
+  const write = randomBytes(32).toString("hex");
+  const now = Date.parse("2026-12-09T12:00:00Z");
+  const server = makeServer({
+    ...defaults,
+    demo: false,
+    read,
+    write,
+    clock: () => now,
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const base = "http://127.0.0.1:" + server.address().port;
+  const post = (record) => send(base, write, record);
+  const failureAt = (offset, durationMs, extra) => ({
+    ...failure(),
+    occurredAt: at(now + offset),
+    durationMs,
+    ...extra,
+  });
+  const successAt = (offset, durationMs, extra) =>
+    captureSuccess({
+      ...common,
+      occurredAt: at(now + offset),
+      durationMs,
+      status: 200,
+      ...extra,
+    });
+  const { incident } = await post(failureAt(0, 1000));
+  const url = base + "/api/v1/incidents/" + incident;
+  const auth = { headers: { Authorization: "Bearer " + read } };
+  const detail = () => fetch(url, auth).then((r) => r.json());
+  assert.equal((await fetch(url)).status, 401);
+  assert.equal((await detail()).comparison.state, "insufficient");
+  assert.equal((await detail()).comparison.medianMs, undefined);
+  for (let i = 1; i <= 9; i++) {
+    await post(failureAt(-i * 1000, 1000 + i * 100));
+    await post(successAt(-i * 1000, i * 10));
+  }
+  for (const record of [
+    failureAt(-1, 9999, { release: "v2.8.1" }),
+    failureAt(-2, 9999, { kind: "http_error" }),
+    failureAt(-3600001, 9999),
+    successAt(1, 9999),
+    successAt(-3600001, 9999),
+    successAt(-1, 9999, { release: "v2.8.1" }),
+    successAt(-1, 9999, { method: "GET" }),
+    successAt(-1, 9999, { route: "/search" }),
+    successAt(-1, 9999, { service: "search-api" }),
+  ])
+    await post(record);
+  const current = await detail();
+  const { comparison } = current;
+  assert.equal(comparison.state, "compared");
+  assert.deepEqual(comparison.scope, { ...common, failureKind: "timeout" });
+  assert.deepEqual(comparison.window, { from: now - 3600000, to: now });
+  assert.deepEqual(comparison.medianMs, { failed: 1350, healthy: 45 });
+  assert.equal(comparison.failed.moreAvailable, true);
+  assert.equal(comparison.healthy.moreAvailable, true);
+  assert.deepEqual(
+    comparison.failed.samples.map((s) => s.ref),
+    Array.from({ length: 8 }, (_, i) => "F" + (i + 1)),
+  );
+  assert.deepEqual(
+    comparison.healthy.samples.map((s) => s.ref),
+    Array.from({ length: 8 }, (_, i) => "S" + (i + 1)),
+  );
+  assert.equal(
+    current.context.find((s) => s.ref === "S1").duration,
+    comparison.healthy.samples[0].duration,
+  );
+  assert.equal(
+    comparison.failed.samples[0].duration,
+    current.events[0].duration,
+  );
+  assert.deepEqual(Object.keys(comparison.healthy.samples[0]), [
+    "ref",
+    "status",
+    "duration",
+    "occurred",
+  ]);
+  assert.deepEqual(
+    await fetch(url + "/bundle", auth).then((r) => r.json()),
+    current.bundle,
+  );
+  assert(!JSON.stringify(current.bundle).includes("comparison"));
+  assert(!JSON.stringify(current.bundle).includes(at(now - 8000)));
+});

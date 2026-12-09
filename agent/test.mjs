@@ -48,6 +48,10 @@ try {
   });
   const finding = JSON.parse(d.content[0].text);
   assert.equal(finding.events.length, 12);
+  assert.equal(finding.comparison.state, "compared");
+  assert.equal(finding.comparison.healthy.samples.length, 5);
+  assert.equal(finding.comparison.failed.moreAvailable, true);
+  assert.equal(finding.comparison.healthy.samples[0].ref, "S1");
   const source = finding.sources.find((item) => item.ref === "E1");
   assert.equal(source.status, "exact_mapping");
   assert.equal(source.location.line, 84);

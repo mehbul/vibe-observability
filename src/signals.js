@@ -146,15 +146,6 @@ export function contextStatements(id, after) {
       ORDER BY s.occurred DESC,s.id LIMIT 1`,
       [id, after, after],
     ],
-    [
-      `${anchor}
-      SELECT s.type,s.service,s.release,s.route,s.method,s.status,s.duration,s.occurred
-      FROM latest AS e CROSS JOIN signals AS s
-      WHERE s.type='success' AND s.service=e.service AND s.release=e.release AND s.route=e.route AND s.method=e.method
-        AND s.occurred>? AND s.occurred BETWEEN e.occurred-3600000 AND e.occurred
-      ORDER BY s.occurred DESC,s.id LIMIT 1`,
-      [id, after, after],
-    ],
   ];
 }
 export function correlate(logs, deployments, successes, latest) {

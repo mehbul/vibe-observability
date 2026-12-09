@@ -93,7 +93,10 @@ export function seed(store) {
             missing_resource: "resource_missing",
           }[kind],
         });
-      if (i === 0)
+      if (
+        i === 0 ||
+        (i < 5 && ["checkout-api", "search-api"].includes(service))
+      )
         store.ingestSignal({
           type: "success",
           eventId: record.eventId.replace("-4000-", "-4003-"),
@@ -102,10 +105,8 @@ export function seed(store) {
           route,
           method,
           status: 200,
-          durationMs: Math.floor(base / 10),
-          occurredAt: new Date(
-            Date.parse(record.occurredAt) - 120000,
-          ).toISOString(),
+          durationMs: Math.floor(base / 10) + i * 53,
+          occurredAt: new Date(now - (delay + 2 + i * 3) * 60000).toISOString(),
         });
       if (i === 0)
         store.ingestSignal({

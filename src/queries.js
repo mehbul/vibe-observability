@@ -1,4 +1,5 @@
 import { contextStatements, correlate } from "./signals.js";
+import { cohortStatements, compareCohorts } from "./cohort.js";
 // Each plan is executed in a single SQLite transaction, including on D1.
 import {
   cases,
@@ -54,15 +55,17 @@ export function ingestPlan(value, options, now) {
 }
 export { overviewPlan } from "./catalog.js";
 export function detailPlan(id, options, now) {
+  const after = now - options.days * day;
   const statements = [
     [
       `SELECT trace,occurred,release,status,duration,spans,service,route,method,kind
     FROM events WHERE incident=? AND occurred>? ORDER BY occurred DESC,id LIMIT 12`,
-      [id, now - options.days * day],
+      [id, after],
     ],
-    ...contextStatements(id, now - options.days * day),
+    ...contextStatements(id, after),
+    ...cohortStatements(id, after),
   ];
-  function result([rows, logs, deployments, successes]) {
+  function result([rows, logs, deployments, failures, successes]) {
     if (!rows.length)
       throw new InputError("Incident unavailable or expired.", 404);
     const events = rows.map((r, i) => ({
@@ -77,6 +80,7 @@ export function detailPlan(id, options, now) {
       title: cases[events[0].kind],
       events,
       context,
+      comparison: compareCohorts(events[0], after, failures, successes),
       ...investigate(events, context),
     };
   }
