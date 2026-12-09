@@ -36,6 +36,7 @@ Use the Node SDK to capture a failed request and its child spans. One private wo
 - [Evidence-backed investigation, comparison telemetry and optional local model](docs/investigation.md)
 - [Configure incident source connections and run the fictional benchmarks](docs/source-connections.md)
 - [Compare healthy and failing request samples](docs/request-cohorts.md)
+- [Resolve and reopen incidents with a separate operator credential](docs/incident-lifecycle.md)
 - [OpenTelemetry HTTP JSON intake](docs/opentelemetry.md)
 - [Pinned Codex skill bootstrap and review](docs/skills.md)
 - [Resume checkpoint and test commands](docs/checkpoint.md)

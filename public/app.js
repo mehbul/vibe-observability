@@ -92,6 +92,8 @@ function renderList(rows) {
     const sub = el("small");
     sub.append(el("span", row.service), el("span", row.count + " events"));
     b.append(sub);
+    if (row.lifecycleStatus === "resolved")
+      b.append(el("small", "Resolved", "lifecycle-pill"));
     b.addEventListener("click", () => select(row, true));
     list.append(b);
   }
@@ -420,6 +422,162 @@ function renderFindings(container, answer) {
   }
 }
 
+function lifecyclePanel(d, row) {
+  const state = d.lifecycle;
+  const section = el("section", undefined, "lifecycle-panel");
+  section.setAttribute("aria-labelledby", "lifecycle-title");
+  const top = el("div", undefined, "lifecycle-top");
+  const title = el("h3", "Incident status");
+  title.id = "lifecycle-title";
+  const resolved = state.status === "resolved";
+  top.append(
+    title,
+    el("span", resolved ? "Resolved" : "Open", "lifecycle-pill"),
+  );
+  section.append(top);
+  if (state.recurrence) {
+    const r = state.recurrence;
+    const note = el(
+      "p",
+      "Failure observed again · " + r.ref + " on " + r.release,
+      "recurrence",
+    );
+    section.append(
+      note,
+      el(
+        "p",
+        "A recorded deployment from " +
+          r.previousRelease +
+          " to " +
+          r.release +
+          " at " +
+          utc(r.deployedAt) +
+          " preceded the latest failure at " +
+          utc(r.failedAt) +
+          ". This does not establish cause or reopen the incident.",
+      ),
+    );
+  } else if (resolved) {
+    section.append(
+      el(
+        "p",
+        "The latest failure does not show a confirmed recurrence on a later deployment.",
+      ),
+    );
+  }
+  if (state.history.length) {
+    const timeline = el("details"),
+      list = el("ol");
+    timeline.append(
+      el("summary", "Status history (" + state.history.length + ")"),
+    );
+    for (const item of state.history) {
+      list.append(
+        el(
+          "li",
+          (item.status === "resolved" ? "Resolved" : "Reopened") +
+            " by operator · " +
+            utc(item.changed) +
+            " · " +
+            item.release,
+        ),
+      );
+    }
+    timeline.append(list);
+    section.append(timeline);
+  }
+  if (!d.operatorActions || overview.demo || overview.preview) return section;
+  if (!window.isSecureContext) {
+    section.append(
+      el("p", "Status changes require HTTPS or a loopback workspace."),
+    );
+    return section;
+  }
+  const box = el("details"),
+    summary = el("summary", "Manage incident status");
+  summary.id = "manage-status";
+  const form = el("form"),
+    help = el(
+      "p",
+      "This changes triage status only, not your service. Enter the operator credential for this action. It is not saved.",
+    );
+  const label = el("label", "Operator credential"),
+    field = el("input");
+  field.id = "operator-credential";
+  label.htmlFor = field.id;
+  field.type = "password";
+  field.required = true;
+  field.autocomplete = "off";
+  field.maxLength = 256;
+  const submit = el(
+    "button",
+    resolved ? "Reopen incident" : "Resolve incident",
+  );
+  submit.type = "submit";
+  const feedback = el("p");
+  feedback.setAttribute("role", "status");
+  let pending = false;
+  box.addEventListener("toggle", () => {
+    if (!box.open) field.value = "";
+  });
+  form.onsubmit = async (event) => {
+    event.preventDefault();
+    if (pending) return;
+    pending = true;
+    const auth = "Bearer " + field.value;
+    field.value = "";
+    submit.disabled = true;
+    try {
+      const response = await fetch("/api/v1/incidents/" + d.id + "/status", {
+        method: "POST",
+        credentials: "omit",
+        redirect: "error",
+        cache: "no-store",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: auth,
+          "X-Vibe-Operator": "1",
+        },
+        body: JSON.stringify({
+          status: resolved ? "open" : "resolved",
+          revision: state.revision,
+          anchor: state.anchor,
+        }),
+        signal: AbortSignal.timeout(10000),
+      });
+      if (!section.isConnected || selected !== row.id) return;
+      if (!response.ok) {
+        feedback.textContent =
+          response.status === 401
+            ? "Operator credential not accepted."
+            : response.status === 409
+              ? "This snapshot changed. Refresh before submitting a new decision."
+              : "Status was not confirmed (HTTP " +
+                response.status +
+                "). Refresh to check.";
+        return;
+      }
+      row.lifecycleStatus = resolved ? "open" : "resolved";
+      renderList(overview.incidents);
+      await select(row);
+      if (selected === row.id) {
+        $("manage-status")?.focus({ preventScroll: true });
+        notify(resolved ? "Incident reopened." : "Incident resolved.");
+      }
+    } catch {
+      feedback.textContent =
+        "No confirmation received. Refresh to check the current status before retrying.";
+    } finally {
+      pending = false;
+      submit.disabled = false;
+    }
+  };
+  form.append(help, label, field, submit, feedback);
+  box.append(summary, form);
+  section.append(box);
+  return section;
+}
+
 function renderDetail(d, row) {
   const panel = $("detail");
   panel.replaceChildren();
@@ -456,6 +614,7 @@ function renderDetail(d, row) {
     facts,
     handoff(d, () => answer),
   );
+  if (d.lifecycle) incidentHeader.append(lifecyclePanel(d, row));
   panel.append(incidentHeader);
   const body = el("div", undefined, "incident-body");
   const analysis = el("section", undefined, "analysis");

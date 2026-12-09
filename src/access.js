@@ -12,7 +12,7 @@ const equal = (a, b) =>
   timingSafeEqual(
     ...[a, b].map((s) => createHash("sha256").update(s).digest()),
   );
-export function credentials(read, write) {
+export function credentials(read, write, operatorToken) {
   if (
     ![read, write].every(
       (s) => typeof s === "string" && /^[!-~]{32,256}$/.test(s),
@@ -22,6 +22,42 @@ export function credentials(read, write) {
     throw new Error(
       "Set distinct VIBE_READ_TOKEN and VIBE_INGEST_TOKEN values of 32–256 printable characters.",
     );
+  if (
+    operatorToken !== undefined &&
+    (typeof operatorToken !== "string" ||
+      !/^[!-~]{32,256}$/.test(operatorToken) ||
+      equal(read, operatorToken) ||
+      equal(write, operatorToken))
+  )
+    throw new Error(
+      "Set a distinct VIBE_OPERATOR_TOKEN of 32–256 printable characters, or unset it to disable status changes.",
+    );
+}
+export function operatorAccess(
+  header,
+  operatorToken,
+  intent,
+  origin,
+  host,
+  site,
+) {
+  requireInput(
+    Boolean(operatorToken),
+    "Incident status changes are disabled.",
+    403,
+  );
+  requireInput(
+    equal(header, "Bearer " + operatorToken),
+    "Operator credential required.",
+    401,
+  );
+  requireInput(
+    intent === "1" &&
+      (!site || site === "same-origin" || site === "none") &&
+      (!origin || origin === "http://" + host || origin === "https://" + host),
+    "Explicit same-origin operator request required.",
+    403,
+  );
 }
 export function reader(header, read) {
   return (

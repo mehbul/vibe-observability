@@ -895,3 +895,68 @@ footer {
 .comparison li {
   margin-block: 6px;
 }
+
+.lifecycle-panel {
+  padding-top: 0.8rem;
+  margin-top: 1rem;
+  border-top: 1px solid #d2dbe9;
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+.lifecycle-panel h3,
+.lifecycle-panel p {
+  margin: 0;
+}
+.lifecycle-panel p {
+  color: #36465e;
+  margin-top: 0.45rem;
+}
+.lifecycle-top {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+}
+.lifecycle-pill {
+  display: inline-flex;
+  width: fit-content;
+  font-size: 0.74rem;
+  font-weight: 650;
+  background: #eaf0fa;
+  color: #223853;
+  padding: 0.22rem 0.55rem;
+  border-radius: 0.35rem;
+}
+.lifecycle-panel .recurrence {
+  color: #833e07;
+  font-weight: 700;
+}
+.lifecycle-panel details {
+  margin-top: 0.5rem;
+}
+.lifecycle-panel summary {
+  min-height: 2rem;
+  padding: 0.35rem 0;
+  cursor: pointer;
+}
+.lifecycle-panel form {
+  max-width: 30rem;
+  display: grid;
+  gap: 0.5rem;
+}
+.lifecycle-panel form p:empty {
+  display: none;
+}
+.lifecycle-panel input {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  background: white;
+  color: #172941;
+  border: 1px solid #61738e;
+  padding: 0.55rem;
+  border-radius: 0.35rem;
+}
+.lifecycle-panel form button {
+  justify-self: start;
+}

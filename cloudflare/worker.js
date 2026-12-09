@@ -1,5 +1,6 @@
 import { isOtlp, otlpPlan, otlpError } from "../src/otel.js";
 import { signalPlan } from "../src/signals.js";
+import { transitionPlan } from "../src/lifecycle.js";
 import catalog from "../fixtures/catalog.json";
 import { InputError, makeBundle, requireInput } from "../src/model.js";
 import {
@@ -7,6 +8,7 @@ import {
   credentials,
   reader,
   writer,
+  operatorAccess,
   securityHeaders,
   mediaType,
 } from "../src/access.js";
@@ -72,7 +74,11 @@ export default {
     const url = new URL(req.url);
     const otlp = isOtlp(url.pathname);
     try {
-      credentials(env.VIBE_READ_TOKEN, env.VIBE_INGEST_TOKEN);
+      credentials(
+        env.VIBE_READ_TOKEN,
+        env.VIBE_INGEST_TOKEN,
+        env.VIBE_OPERATOR_TOKEN,
+      );
       if (url.search && url.pathname !== "/api/v1/incidents")
         throw new InputError("Resource unavailable.", 404);
       const path = url.pathname,
@@ -101,6 +107,30 @@ export default {
           ),
         );
         return json(result, result.duplicate ? 200 : 201);
+      }
+      const action =
+        req.method === "POST" &&
+        /^\/api\/v1\/incidents\/([a-f0-9]{24})\/status$/.exec(path);
+      if (action) {
+        operatorAccess(
+          auth,
+          env.VIBE_OPERATOR_TOKEN,
+          req.headers.get("x-vibe-operator"),
+          req.headers.get("origin"),
+          url.host,
+          req.headers.get("sec-fetch-site"),
+        );
+        return json(
+          await run(
+            env.DB,
+            transitionPlan(
+              action[1],
+              await parseEvent(req),
+              options,
+              Date.now(),
+            ),
+          ),
+        );
       }
       if (otlp || req.method !== "GET")
         throw new InputError("Method unavailable.", 405);
@@ -137,7 +167,11 @@ export default {
         return json(bundle, 200, {
           "Content-Disposition": 'attachment; filename="vibe-fixture.json"',
         });
-      return json({ ...detail, bundle });
+      return json({
+        ...detail,
+        ...(env.VIBE_OPERATOR_TOKEN ? { operatorActions: true } : {}),
+        bundle,
+      });
     } catch (error) {
       if (otlp) {
         const status = error instanceof InputError ? error.status : 503;
