@@ -144,8 +144,19 @@ def demo(browser, url, folder, token=None):
         assert preview_text.evaluate("element => element.scrollTop") == 0
         brief = preview_text.input_value()
         assert all(text in brief for text in ("Hypotheses", "[E1]", "search-api", "Request cohort comparison", "[F1]", "[S5]"))
+        pin = None
         if not token:
             assert "Configured release commit (fictional)" in brief and "shop-search@" in brief
+            pin = json.loads(next(line for line in brief.splitlines() if line.startswith('{"id":')))
+            assert re.fullmatch("[a-f0-9]{24}", pin["id"])
+            assert re.fullmatch("[a-f0-9]{64}", pin["expectedEvidenceVersion"])
+            response = context.request.get(
+                f"{url}/api/v1/incidents/{pin['id']}",
+                headers={"Vibe-Evidence-Version": pin["expectedEvidenceVersion"]},
+            )
+            assert response.ok and response.json()["evidenceVersion"] == pin["expectedEvidenceVersion"]
+        else:
+            assert "expectedEvidenceVersion" not in brief
         audit(page, f"brief dialog {width}x{height}")
         dialog.get_by_role("button", name="Copy agent brief").click()
         expect(dialog.get_by_role("status")).to_contain_text("Agent brief copied")
@@ -168,6 +179,8 @@ def demo(browser, url, folder, token=None):
         replay = json.loads(result.stdout)
         assert replay["mode"] == "offline fixture" and len(replay["events"]) == 12
         assert "search-api" not in path.read_text() and "shop-search" not in path.read_text()
+        if pin:
+            assert all(value not in path.read_text() for value in pin.values())
         page.get_by_role("button", name="Refresh").click()
         expect(page.get_by_role("heading", name="Connection pool exhausted")).to_be_visible()
         assert not errors, errors

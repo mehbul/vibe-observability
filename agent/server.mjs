@@ -3,6 +3,7 @@ import {
   validQuestion,
   questionLimit,
 } from "../public/investigation.js";
+import { validEvidenceVersion } from "../src/evidence-pin.js";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import {
@@ -35,12 +36,16 @@ const definitions = [
   {
     name: "investigate_incident",
     description:
-      "Ask about timing, releases, correlated logs, successful requests or evidence coverage in one incident snapshot. Returns cited observations, hypotheses, evidence limits, bounded request cohorts and configured source connections when available.",
+      "Investigate an incident with cited evidence, request cohorts and configured source connections. When using an agent brief, pass its expectedEvidenceVersion; if that evidence changed or is unavailable, ask for a refreshed brief rather than retrying without it.",
     inputSchema: {
       type: "object",
       properties: {
         id: { type: "string", pattern: "^[a-f0-9]{24}$" },
         question: { type: "string", maxLength: questionLimit },
+        expectedEvidenceVersion: {
+          type: "string",
+          pattern: "^[a-f0-9]{64}$",
+        },
       },
       required: ["id"],
       additionalProperties: false,
@@ -55,15 +60,38 @@ const definitions = [
     openWorldHint: false,
   },
 }));
-async function read(path) {
+class WorkspaceReadError extends Error {
+  constructor(status) {
+    super("Workspace returned HTTP " + status + ".");
+    this.status = status;
+  }
+}
+const evidenceError = (state) => ({
+  isError: true,
+  content: [
+    {
+      type: "text",
+      text: JSON.stringify({
+        state,
+        message:
+          "The brief's evidence changed or is unavailable. Ask for a refreshed brief. Do not retry without the pin.",
+      }),
+    },
+  ],
+});
+
+async function read(path, expected) {
   const response = await fetch(base + path, {
-    headers: token ? { Authorization: "Bearer " + token } : {},
+    headers: {
+      ...(token ? { Authorization: "Bearer " + token } : {}),
+      ...(expected ? { "Vibe-Evidence-Version": expected } : {}),
+    },
     redirect: "error",
     signal: AbortSignal.timeout(3000),
   });
   if (!response.ok) {
     await response.body?.cancel();
-    throw new Error("Workspace returned HTTP " + response.status + ".");
+    throw new WorkspaceReadError(response.status);
   }
   const chunks = [];
   let size = 0;
@@ -118,8 +146,12 @@ server.setRequestHandler(CallToolRequestSchema, async ({ params }) => {
         nextCursor: index.nextCursor,
       };
     } else if (params.name === "investigate_incident") {
+      const expected = args.expectedEvidenceVersion;
       if (
-        Object.keys(args).some((k) => k !== "id" && k !== "question") ||
+        Object.keys(args).some(
+          (k) => !["id", "question", "expectedEvidenceVersion"].includes(k),
+        ) ||
+        (expected !== undefined && !validEvidenceVersion(expected)) ||
         !validQuestion(args.question === undefined ? "" : args.question) ||
         typeof args.id !== "string" ||
         !/^[a-f0-9]{24}$/.test(args.id)
@@ -132,10 +164,16 @@ server.setRequestHandler(CallToolRequestSchema, async ({ params }) => {
         context = [],
         comparison,
         sources,
-      } = await read("/" + args.id);
+        evidenceVersion,
+      } = await read("/" + args.id, expected);
+      // Older server versions ignore the header. Never use their unpinned result
+      // when an agent explicitly asks for evidence from a brief.
+      if (expected && evidenceVersion !== expected)
+        return evidenceError("evidence_unavailable");
       result = {
         id,
         title,
+        ...(validEvidenceVersion(evidenceVersion) ? { evidenceVersion } : {}),
         analysis: "deterministic",
         events,
         context,
@@ -147,6 +185,10 @@ server.setRequestHandler(CallToolRequestSchema, async ({ params }) => {
     return { content: [{ type: "text", text: JSON.stringify(result) }] };
   } catch (error) {
     if (error instanceof McpError) throw error;
+    if (args.expectedEvidenceVersion && error instanceof WorkspaceReadError) {
+      if (error.status === 409) return evidenceError("evidence_changed");
+      if (error.status === 404) return evidenceError("evidence_unavailable");
+    }
     return {
       isError: true,
       content: [

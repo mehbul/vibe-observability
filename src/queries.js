@@ -1,4 +1,5 @@
 import { contextStatements, correlate } from "./signals.js";
+import { lifecycleRead, describeLifecycle } from "./lifecycle.js";
 import { cohortStatements, compareCohorts } from "./cohort.js";
 // Each plan is executed in a single SQLite transaction, including on D1.
 import {
@@ -58,17 +59,26 @@ export function detailPlan(id, options, now) {
   const after = now - options.days * day;
   const statements = [
     [
-      `SELECT trace,occurred,release,status,duration,spans,service,route,method,kind
+      `SELECT id AS anchor,trace,occurred,release,status,duration,spans,service,route,method,kind
     FROM events WHERE incident=? AND occurred>? ORDER BY occurred DESC,id LIMIT 12`,
       [id, after],
     ],
     ...contextStatements(id, after),
     ...cohortStatements(id, after),
+    ...lifecycleRead(id, after, now),
   ];
-  function result([rows, logs, deployments, failures, successes]) {
+  function result([
+    rows,
+    logs,
+    deployments,
+    failures,
+    successes,
+    history,
+    markers,
+  ]) {
     if (!rows.length)
       throw new InputError("Incident unavailable or expired.", 404);
-    const events = rows.map((r, i) => ({
+    const events = rows.map(({ anchor, ...r }, i) => ({
       ...r,
       trace: r.trace.slice(0, 16),
       ref: "E" + (i + 1),
@@ -80,6 +90,7 @@ export function detailPlan(id, options, now) {
       title: cases[events[0].kind],
       events,
       context,
+      lifecycle: describeLifecycle(history, markers, events[0], rows[0].anchor),
       comparison: compareCohorts(events[0], after, failures, successes),
       ...investigate(events, context),
     };
@@ -94,6 +105,10 @@ export function pruneStatements(options, now, limit) {
     ],
     [
       "DELETE FROM signals WHERE id IN (SELECT id FROM signals WHERE occurred<=? ORDER BY occurred LIMIT ?)",
+      [now - options.days * day, limit],
+    ],
+    [
+      "DELETE FROM incident_activity WHERE seq IN (SELECT seq FROM incident_activity WHERE changed<=? ORDER BY changed LIMIT ?)",
       [now - options.days * day, limit],
     ],
     ["DELETE FROM intake_budget WHERE bucket < ?", [Math.floor(now / day)]],

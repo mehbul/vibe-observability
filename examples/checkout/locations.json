@@ -1,0 +1,9 @@
+[
+  {
+    "route": "/checkout",
+    "method": "POST",
+    "kind": "invalid_response",
+    "stage": "upstream",
+    "path": "examples/checkout/app.js"
+  }
+]

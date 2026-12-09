@@ -65,6 +65,7 @@ export function overviewPlan(options, now, params) {
     ORDER BY lastSeen DESC,id DESC LIMIT ?
   )
   SELECT id,service,route,method,kind,lastSeen,
+    COALESCE((SELECT status FROM incident_activity WHERE incident=page.id AND changed>? ORDER BY seq DESC LIMIT 1),'open') AS lifecycleStatus,
     CASE WHEN firstSeen > ? THEN count ELSE count - (
       SELECT count(*) FROM events WHERE incident=page.id AND occurred<=?
     ) END AS count,
@@ -74,7 +75,7 @@ export function overviewPlan(options, now, params) {
   FROM page ORDER BY lastSeen DESC,id DESC`;
   const startHour = Math.floor(now / hourMs) - 23;
   const statements = [
-    [sql, [...args, limit + 1, cutoff, cutoff, cutoff, cutoff]],
+    [sql, [...args, limit + 1, cutoff, cutoff, cutoff, cutoff, cutoff]],
     [
       "SELECT hour,n FROM failure_hours WHERE hour BETWEEN ? AND ?",
       [startHour, startHour + 23],
