@@ -1,5 +1,7 @@
 # First private workspace
 
+**New here?** [Get from a real local checkout request to a source-linked incident in one command](first-incident.md). It uses a temporary database and does not change a workspace you already have.
+
 Use Node 24.22.3 in a fresh project checkout. The account-free demo remains available with `npm run demo`. For persistent local data:
 
 ```sh
