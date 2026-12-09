@@ -1,0 +1,43 @@
+name: Verify private durable hosting
+on:
+  push:
+    paths:
+      [
+        "vercel-live/**",
+        "src/**",
+        "public/**",
+        "migrations/**",
+        ".github/workflows/vercel-live.yml",
+      ]
+  pull_request:
+    paths:
+      [
+        "vercel-live/**",
+        "src/**",
+        "public/**",
+        "migrations/**",
+        ".github/workflows/vercel-live.yml",
+      ]
+permissions:
+  contents: read
+jobs:
+  libsql:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: .node-version
+      - run: npm ci --prefix vercel-live --ignore-scripts --no-audit --no-fund
+      - run: npm test --prefix vercel-live
+      - name: Exercise the real libSQL HTTP protocol on loopback
+        run: |
+          dir="$(mktemp -d)"
+          curl --fail --silent --show-error --location --retry 2 --max-time 60 \
+            https://github.com/tursodatabase/libsql/releases/download/libsql-server-v0.24.32/libsql-server-x86_64-unknown-linux-gnu.tar.xz -o "$dir/server.tar.xz"
+          printf '%s  %s\n' 71720fc8648c19efef416efebd47145ef59b62e198770533530a858e1336879f "$dir/server.tar.xz" | sha256sum --check -
+          tar -xJf "$dir/server.tar.xz" -C "$dir" --strip-components=1 libsql-server-x86_64-unknown-linux-gnu/sqld
+          VIBE_TEST_SQLD="$dir/sqld" node vercel-live/protocol-test.mjs
