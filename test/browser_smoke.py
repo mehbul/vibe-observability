@@ -111,7 +111,9 @@ def demo(browser, url, folder):
         dialog = page.get_by_role("dialog", name="Agent brief")
         expect(dialog).to_be_visible()
         expect(dialog.get_by_role("button", name="Close", exact=True)).to_be_focused()
-        brief = dialog.get_by_role("textbox", name="Agent brief preview").input_value()
+        preview_text = dialog.get_by_role("textbox", name="Agent brief preview")
+        assert preview_text.evaluate("element => element.scrollTop") == 0
+        brief = preview_text.input_value()
         assert "Hypotheses" in brief and "[E1]" in brief and "search-api" in brief
         audit(page, f"brief dialog {width}x{height}")
         dialog.get_by_role("button", name="Copy agent brief").click()

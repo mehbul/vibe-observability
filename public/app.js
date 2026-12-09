@@ -208,6 +208,8 @@ function handoff(d, getAnswer) {
     feedback.textContent = "";
     body.value = agentBrief(d, getAnswer());
     dialog.showModal();
+    body.setSelectionRange(0, 0);
+    body.scrollTop = 0;
     close.focus();
   };
   const buttons = el("div", undefined, "brief-actions");
