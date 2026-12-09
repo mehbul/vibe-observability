@@ -81,6 +81,12 @@ The official Linux x86-64 Collector `otelcol-otlp` 0.166.0 forwarded the trace a
 
 No local Ollama executable, model installation or container image was available. The official Linux x86-64 Ollama 0.40.21 runtime archive is 1,678,084,821 bytes before model weights. The sweep skipped the download and retained the transport-mock verification.
 
+## Workstation redesign checkpoint
+
+The browser smoke test exercises the real local entry point at 1440, 390 and 320 CSS pixels. It checks loading and retry, private onboarding, incident search and pagination, keyboard search and question suggestions, citation focus, and review, copy, text download and dismissal of the handoff dialog. It also checks redacted replay and the opt-in local model's fallback. Axe runs on the expanded evidence, handoff dialog, empty/error states and model hypothesis states. The reference documents and design decisions are recorded in [DESIGN.md](../DESIGN.md).
+
+[Desktop](images/incident-workspace.png) · [Mobile](images/workstation-mobile.png) · [Handoff dialog](images/agent-brief.png)
+
 ## Remaining release work
 
 A real Cloudflare account, custom domain, remote D1, live free-plan enforcement and scheduled retention under production traffic have not been exercised. Load, D1 restoration, client-specific MCP configuration and assistive-technology compatibility need installation-specific verification. Use the deployment checklist before connecting sensitive workloads. [Operations](operations.md)

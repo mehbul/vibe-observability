@@ -53,14 +53,36 @@ def demo(browser, url, folder):
                                       permissions=["clipboard-read", "clipboard-write"])
         page = context.new_page()
         errors = []
+        requests = []
+        page.on("request", lambda request: requests.append(request.url))
         page.on("pageerror", lambda error: errors.append(str(error)))
-        page.goto(url)
+        held = []
+        if width == 1440:
+            page.route("**/api/v1/incidents", lambda route: held.append(route))
+        page.goto(url, wait_until="commit")
+        if width == 1440:
+            expect(page.get_by_role("heading", name="Loading workspace…")).to_be_visible()
+            expect(page.locator("#detail")).to_have_attribute("aria-busy", "true")
+            # The module request can arrive just after the loading shell paints.
+            for _ in range(30):
+                if held:
+                    break
+                page.wait_for_timeout(30)
+            assert len(held) == 1
+            held.pop().continue_()
+            page.unroute("**/api/v1/incidents")
         expect(page.get_by_role("heading", name="Upstream timeout")).to_be_visible()
         expect(page.locator("#total")).to_have_text("80")
         expect(page.get_by_role("checkbox", name="Ask local model for hypotheses")).to_have_count(0)
-        page.get_by_role("textbox", name="Ask about this incident").fill("How did a successful request compare?")
+        suggestion = page.get_by_role("button", name="Compare success", exact=True)
+        suggestion.focus()
+        page.keyboard.press("Enter")
+        question = page.get_by_role("textbox", name="Ask about this incident")
+        expect(question).to_be_focused()
+        expect(question).to_have_value("How did a successful request compare?")
         page.get_by_role("button", name="Investigate", exact=True).click()
         expect(page.get_by_role("heading", name="Successful-request comparison")).to_be_visible()
+        expect(page.get_by_text("Analysis complete", exact=False)).to_be_visible()
         page.get_by_role("link", name="Show evidence S1", exact=True).click()
         expect(page.locator("#evidence-S1 summary")).to_be_focused()
         expect(page.locator("#evidence-S1")).to_contain_text("HTTP 200")
@@ -69,6 +91,8 @@ def demo(browser, url, folder):
         expect(page.locator("nav button")).to_have_count(4)
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         search = page.get_by_role("searchbox", name="Filter incidents")
+        page.keyboard.press("Control+k")
+        expect(search).to_be_focused()
         search.fill("unknown")
         expect(page.get_by_text("No matching incidents.", exact=False)).to_be_visible()
         expect(page.get_by_role("heading", name="No results for this filter")).to_be_visible()
@@ -81,10 +105,27 @@ def demo(browser, url, folder):
         page.get_by_role("link", name="Show evidence E1", exact=True).first.click()
         expect(page.locator("#evidence-E1 summary")).to_be_focused()
         expect(page.locator("#evidence-E1 ul")).to_contain_text("database")
-        page.get_by_role("button", name="Copy agent brief").click()
-        expect(page.get_by_role("status")).to_contain_text("Agent brief copied")
-        brief = page.evaluate("navigator.clipboard.readText()")
+        preview = page.get_by_role("button", name="Preview agent brief")
+        preview.focus()
+        page.keyboard.press("Enter")
+        dialog = page.get_by_role("dialog", name="Agent brief")
+        expect(dialog).to_be_visible()
+        expect(dialog.get_by_role("button", name="Close", exact=True)).to_be_focused()
+        brief = dialog.get_by_role("textbox", name="Agent brief preview").input_value()
         assert "Hypotheses" in brief and "[E1]" in brief and "search-api" in brief
+        audit(page, f"brief dialog {width}x{height}")
+        dialog.get_by_role("button", name="Copy agent brief").click()
+        expect(dialog.get_by_role("status")).to_contain_text("Agent brief copied")
+        assert page.evaluate("navigator.clipboard.readText()") == brief
+        with page.expect_download() as brief_download:
+            dialog.get_by_role("button", name="Download brief").click()
+        assert brief_download.value.suggested_filename == "vibe-agent-brief.txt"
+        brief_path = Path(folder, "agent-brief.txt")
+        brief_download.value.save_as(brief_path)
+        assert brief_path.read_text() == brief
+        page.keyboard.press("Escape")
+        expect(dialog).not_to_be_visible()
+        expect(preview).to_be_focused()
         with page.expect_download() as download:
             page.get_by_role("button", name="Export redacted bundle").click()
         path = Path(folder, "export.json")
@@ -97,6 +138,7 @@ def demo(browser, url, folder):
         page.get_by_role("button", name="Refresh").click()
         expect(page.get_by_role("heading", name="Connection pool exhausted")).to_be_visible()
         assert not errors, errors
+        assert all(request.startswith((url + "/", "blob:" + url, "data:")) for request in requests), requests
         print(f"{width}x{height}: search, keyboard selection, evidence, copy, export and offline replay passed.")
         context.close()
 

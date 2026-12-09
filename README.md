@@ -14,7 +14,7 @@ Install Node 24.22.3, then run this from the repository root:
 npm run demo
 ```
 
-Open **http://127.0.0.1:3000**. The demo seeds 80 fictional failures across four groups in memory. Choose **Upstream timeout**, follow **E1** to its failed span, then use **Copy agent brief** or **Export redacted bundle**. Replay your download locally:
+Open **http://127.0.0.1:3000**. The demo seeds 80 fictional failures across four groups in memory. Choose **Upstream timeout**, follow **E1** to its failed span, then choose **Preview agent brief** to review, copy or download it. Use **Export redacted bundle** for offline replay. Replay your download locally:
 
 ```sh
 npm run replay -- ~/Downloads/vibe-fixture.json
@@ -22,7 +22,9 @@ npm run replay -- ~/Downloads/vibe-fixture.json
 
 The demo requires no account, dependency install or inference key. For an already-shipped fixture, run `npm run replay -- fixtures/example.json`.
 
-![Fictional incident workspace with 80 failures, a selected checkout timeout, and cited trace evidence](docs/images/incident-workspace.png)
+![Fictional checkout incident with the investigation composer, cited findings, and evidence timeline](docs/images/incident-workspace.png)
+
+[Mobile workstation](docs/images/workstation-mobile.png) · [Agent brief preview](docs/images/agent-brief.png) · [Design system](DESIGN.md)
 
 ## Run it with your own app
 

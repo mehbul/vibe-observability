@@ -40,7 +40,7 @@ function plot() {
   const ctx = canvas.getContext("2d");
   ctx.scale(scale, scale);
   const max = Math.max(1, ...bins);
-  ctx.strokeStyle = "#536798";
+  ctx.strokeStyle = "#d2dbe9";
   for (const p of [0.15, 0.55, 0.95]) {
     ctx.beginPath();
     ctx.setLineDash([2, 4]);
@@ -52,7 +52,7 @@ function plot() {
   bins.forEach((n, i) => {
     if (!n) return;
     const bar = Math.max(2, (height * 0.85 * n) / max);
-    ctx.fillStyle = n === max ? "#c6d3ff" : "#91aaf8";
+    ctx.fillStyle = n === max ? "#2444a9" : "#8399d8";
     ctx.fillRect(i * cell + 1, height - bar - 2, Math.max(1, cell - 3), bar);
   });
   const sum = bins.reduce((a, b) => a + b, 0);
@@ -142,16 +142,108 @@ function agentBrief(d, answer) {
   return lines.join("\n");
 }
 
+function saveFile(name, body, type) {
+  const url = URL.createObjectURL(new Blob([body], { type }));
+  const link = el("a");
+  link.href = url;
+  link.download = name;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function handoff(d, getAnswer) {
+  const actions = el("div", undefined, "actions");
+  const preview = el("button", "Preview agent brief", "handoff-open");
+  preview.type = "button";
+  const exportBundle = el("button", "Export redacted bundle", "quiet-action");
+  exportBundle.type = "button";
+  exportBundle.onclick = () => {
+    saveFile(
+      "vibe-fixture.json",
+      JSON.stringify(d.bundle, null, 2),
+      "application/json",
+    );
+    notify("Redacted fixture exported.");
+  };
+  const dialog = el("dialog", undefined, "brief-dialog");
+  dialog.setAttribute("aria-labelledby", "brief-title");
+  dialog.setAttribute("aria-describedby", "brief-note");
+  const title = el("h2", "Agent brief");
+  title.id = "brief-title";
+  const note = el(
+    "p",
+    "Review the deterministic findings and evidence before sharing. This brief includes workspace labels.",
+  );
+  note.id = "brief-note";
+  const body = el("textarea", undefined, "brief-body");
+  body.readOnly = true;
+  body.setAttribute("aria-label", "Agent brief preview");
+  const feedback = el("p", undefined, "brief-feedback");
+  feedback.setAttribute("role", "status");
+  const copy = el("button", "Copy agent brief", "primary");
+  const download = el("button", "Download brief");
+  const close = el("button", "Close");
+  copy.type = download.type = close.type = "button";
+  copy.onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(body.value);
+      feedback.textContent = "Agent brief copied with evidence references.";
+    } catch {
+      body.focus();
+      body.select();
+      feedback.textContent = "Agent brief selected. Use your copy shortcut.";
+    }
+  };
+  download.onclick = () => {
+    saveFile("vibe-agent-brief.txt", body.value, "text/plain;charset=utf-8");
+    feedback.textContent = "Agent brief downloaded.";
+  };
+  close.onclick = () => dialog.close();
+  dialog.addEventListener("close", () => {
+    if (preview.isConnected) preview.focus();
+  });
+  preview.onclick = () => {
+    feedback.textContent = "";
+    body.value = agentBrief(d, getAnswer());
+    dialog.showModal();
+    close.focus();
+  };
+  const buttons = el("div", undefined, "brief-actions");
+  buttons.append(copy, download, close);
+  dialog.append(title, note, body, buttons, feedback);
+  actions.append(preview, exportBundle, dialog);
+  return actions;
+}
+
+function suggestionList(detail) {
+  const types = new Set(detail.context.map((item) => item.type));
+  return [
+    ["Trace timing", "Where did this request spend time?"],
+    ...(types.has("deployment")
+      ? [["Deployment", "What changed around the deployment?"]]
+      : []),
+    ...(types.has("success")
+      ? [["Compare success", "How did a successful request compare?"]]
+      : []),
+    ...(types.has("log") && !types.has("deployment")
+      ? [["Correlated logs", "What do the correlated logs show?"]]
+      : []),
+    ["Evidence gaps", "What evidence is missing?"],
+  ];
+}
+
 function renderFindings(container, answer) {
   container.replaceChildren(el("h4", answer.focus, "answer-focus"));
-  for (const [label, findings] of [
-    ["Observed", answer.observations],
-    ["Hypotheses", answer.hypotheses],
-    ["Model hypotheses", answer.modelHypotheses ?? []],
-    ["Evidence limits", answer.limits],
+  for (const [label, findings, tone] of [
+    ["Observed", answer.observations, "observed"],
+    ["Hypotheses", answer.hypotheses, "hypotheses"],
+    ["Model hypotheses", answer.modelHypotheses ?? [], "hypotheses"],
+    ["Evidence limits", answer.limits, "limits"],
   ]) {
     if (!findings.length) continue;
-    const block = el("div", undefined, "finding"),
+    const block = el("section", undefined, "finding " + tone),
       items = el("div");
     for (const item of findings) {
       const p = el("p", item.text + " ");
@@ -171,7 +263,7 @@ function renderFindings(container, answer) {
       }
       items.append(p);
     }
-    block.append(el("strong", label), items);
+    block.append(el("h5", label), items);
     container.append(block);
   }
 }
@@ -188,7 +280,8 @@ function renderDetail(d, row) {
   );
   const title = el("h2", d.title);
   title.tabIndex = -1;
-  panel.append(
+  const incidentHeader = el("div", undefined, "incident-header");
+  incidentHeader.append(
     idline,
     title,
     el(
@@ -207,56 +300,15 @@ function renderDetail(d, row) {
     field.append(el("dt", name), el("dd", value));
     facts.append(field);
   }
-  panel.append(facts);
-  const actions = el("div", undefined, "actions"),
-    copy = el("button", "Copy agent brief", "primary"),
-    download = el("button", "Export redacted bundle");
-  copy.onclick = async () => {
-    const brief = agentBrief(d, answer);
-    try {
-      await navigator.clipboard.writeText(brief);
-      notify("Agent brief copied with evidence references.");
-    } catch {
-      let box = panel.querySelector("textarea");
-      if (!box) {
-        box = el("textarea", undefined, "fallback");
-        box.readOnly = true;
-        box.setAttribute("aria-label", "Agent brief to copy");
-        actions.after(box);
-      }
-      box.value = brief;
-      box.focus();
-      box.select();
-      notify("Agent brief selected. Use your copy shortcut.");
-    }
-  };
-  download.onclick = async () => {
-    try {
-      download.disabled = true;
-      const bundle = d.bundle;
-      const url = URL.createObjectURL(
-        new Blob([JSON.stringify(bundle, null, 2)], {
-          type: "application/json",
-        }),
-      );
-      const a = el("a");
-      a.href = url;
-      a.download = "vibe-fixture.json";
-      document.body.append(a);
-      a.click();
-      a.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
-      notify("Redacted fixture exported.");
-    } catch (e) {
-      notify(e.message);
-    } finally {
-      download.disabled = false;
-    }
-  };
-  actions.append(copy, download);
-  panel.append(actions);
+  incidentHeader.append(
+    facts,
+    handoff(d, () => answer),
+  );
+  panel.append(incidentHeader);
+  const body = el("div", undefined, "incident-body");
   const analysis = el("section", undefined, "analysis");
-  analysis.append(
+  const composer = el("div", undefined, "composer");
+  composer.append(
     heading(
       "Investigation",
       d.localModel
@@ -273,11 +325,24 @@ function renderDetail(d, row) {
   question.type = "text";
   question.autocomplete = "off";
   question.maxLength = questionLimit;
-  question.placeholder = "What changed around the deployment?";
+  question.placeholder = "Why did it fail?";
   const submit = el("button", "Investigate");
   submit.type = "submit";
   controls.append(question, submit);
   form.append(label, controls);
+  const suggestions = el("div", undefined, "suggestions");
+  suggestions.setAttribute("role", "group");
+  suggestions.setAttribute("aria-label", "Suggested questions");
+  for (const [name, prompt] of suggestionList(d)) {
+    const button = el("button", name, "suggestion");
+    button.type = "button";
+    button.onclick = () => {
+      question.value = prompt;
+      question.focus();
+    };
+    suggestions.append(button);
+  }
+  form.append(suggestions);
   const useModel = el("input");
   if (d.localModel) {
     useModel.type = "checkbox";
@@ -288,12 +353,22 @@ function renderDetail(d, row) {
     );
     form.append(toggle);
   }
+  const results = el("div", undefined, "results");
+  const meta = el("div", undefined, "run-meta");
+  const runStatus = el("span", "Snapshot ready", "run-status");
+  runStatus.setAttribute("aria-live", "polite");
+  meta.append(
+    runStatus,
+    el(
+      "span",
+      `${d.events.length} failures · ${d.context.length} context records`,
+    ),
+  );
   const findings = el("div");
-  const status = el("span", undefined, "investigation-status");
-  status.setAttribute("aria-live", "polite");
   renderFindings(findings, answer);
   const modelStatus = el("p", undefined, "local-model-status");
   modelStatus.setAttribute("aria-live", "polite");
+  results.append(meta, modelStatus, findings);
   let pending = false;
   form.onsubmit = async (evt) => {
     evt.preventDefault();
@@ -302,12 +377,9 @@ function renderDetail(d, row) {
     answer = investigate(d.events, d.context, input);
     modelStatus.textContent = "";
     renderFindings(findings, answer);
-    status.textContent =
-      answer.focus +
-      ". " +
-      (answer.observations.length
-        ? answer.observations.length + " observations."
-        : "See evidence limits.");
+    runStatus.textContent = answer.observations.length
+      ? `Analysis complete · ${answer.observations.length} observations`
+      : "Analysis complete · evidence limits";
     if (!d.localModel || !useModel.checked) return;
     pending = true;
     submit.setAttribute("aria-disabled", "true");
@@ -349,8 +421,9 @@ function renderDetail(d, row) {
       submit.removeAttribute("aria-disabled");
     }
   };
-  analysis.append(form, modelStatus, findings, status);
-  panel.append(analysis);
+  composer.append(form);
+  analysis.append(composer, results);
+  body.append(analysis);
   const ledger = el("section", undefined, "evidence");
   ledger.append(
     heading(
@@ -400,7 +473,8 @@ function renderDetail(d, row) {
     record.append(summary, info);
     ledger.append(record);
   }
-  panel.append(ledger);
+  body.append(ledger);
+  panel.append(body);
 }
 function statePanel(title, description, action) {
   const container = el("div", undefined, "workspace-state");
@@ -565,4 +639,22 @@ $("next").addEventListener("click", () =>
   loadPage([...cursors, overview.nextCursor], true),
 );
 $("refresh").addEventListener("click", refresh);
+const shortcut = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘ K" : "Ctrl K";
+$("search-shortcut").textContent = shortcut;
+$("search").setAttribute(
+  "aria-keyshortcuts",
+  shortcut === "⌘ K" ? "Meta+K" : "Control+K",
+);
+document.addEventListener("keydown", (event) => {
+  if (
+    (event.metaKey || event.ctrlKey) &&
+    event.key.toLowerCase() === "k" &&
+    !event.altKey &&
+    !event.shiftKey &&
+    !document.querySelector("dialog[open]")
+  ) {
+    event.preventDefault();
+    $("search").focus();
+  }
+});
 await refresh();

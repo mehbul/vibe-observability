@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="theme-color" content="#182440" />
+    <meta name="theme-color" content="#172941" />
     <title>Incident workspace · Vibe Observability</title>
     <link rel="icon" href="data:," />
     <link rel="stylesheet" href="/style.css" />
@@ -25,31 +25,16 @@
     <main>
       <div class="intro">
         <div>
-          <p class="crumb">Workspace <span>/</span> Incidents</p>
           <h1>Incident workspace</h1>
+          <p>
+            Investigate failures with evidence. Hand your agent a brief you’ve
+            reviewed.
+          </p>
         </div>
         <button id="refresh" type="button">
           <span aria-hidden="true">↻</span> Refresh
         </button>
       </div>
-      <section class="pulse" aria-labelledby="activity-title">
-        <div class="pulse-stat">
-          <h2 id="activity-title">Failure activity</h2>
-          <p><strong id="total">—</strong><span>events</span></p>
-          <small>Last 24 hourly buckets · UTC</small>
-        </div>
-        <div class="plot">
-          <canvas
-            id="chart"
-            role="img"
-            aria-label="Hourly failure activity"
-          ></canvas>
-          <div class="axis">
-            <span id="axis-start"></span><span id="peak"></span
-            ><span id="axis-end"></span>
-          </div>
-        </div>
-      </section>
       <div class="workspace" id="workspace">
         <aside aria-labelledby="index-title">
           <div class="index-head">
@@ -63,8 +48,9 @@
               id="search"
               maxlength="80"
               aria-label="Filter incidents"
-              placeholder="Filter by incident or service"
-          /></label>
+              placeholder="Find an incident"
+            /><kbd id="search-shortcut" aria-hidden="true">⌘ K</kbd></label
+          >
           <p class="meta" id="range" aria-live="polite"></p>
           <nav aria-label="Incident list" id="list"></nav>
           <div id="pages" hidden aria-label="Inbox pages">
@@ -79,6 +65,24 @@
               Next
             </button>
           </div>
+          <section class="pulse" aria-labelledby="activity-title">
+            <div class="pulse-stat">
+              <h2 id="activity-title">Failure activity</h2>
+              <p><strong id="total">—</strong><span>events</span></p>
+              <small>Last 24 hourly buckets · UTC</small>
+            </div>
+            <div class="plot">
+              <canvas
+                id="chart"
+                role="img"
+                aria-label="Hourly failure activity"
+              ></canvas>
+              <div class="axis">
+                <span id="axis-start"></span><span id="peak"></span
+                ><span id="axis-end"></span>
+              </div>
+            </div>
+          </section>
         </aside>
         <section
           class="detail"

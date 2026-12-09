@@ -8,7 +8,7 @@ The snapshot contains up to 12 recent failed requests. The latest failure, E1, a
 - **D1** is the latest preceding deployment marker for that service within 24 hours, when its active release matches E1.
 - **S1** is the latest sampled HTTP 2xx request on the same service, release, route and method in the preceding hour. Its status and duration provide a single comparison. The snapshot cannot establish a success rate or typical latency.
 
-Observations and hypotheses cite evidence IDs that resolve inside the snapshot. An evidence-limit section identifies missing comparisons and the boundaries of the sample. Selecting a citation opens and focuses the relevant evidence in the dashboard. In MCP, use `investigate_incident` with `id` and an optional `question`. The analysis has zero inference cost and keeps questions and evidence in the selected workspace or attached MCP client.
+Observations and hypotheses cite evidence IDs that resolve inside the snapshot. An evidence-limit section identifies missing comparisons and the boundaries of the sample. Choose a suggested question or type your own. Selecting a citation opens and focuses the relevant evidence in the dashboard. **Preview agent brief** opens a review dialog with copy and plain-text download. **Export redacted bundle** downloads the separately redacted replay fixture. In MCP, use `investigate_incident` with `id` and an optional `question`. The analysis has zero inference cost and keeps questions and evidence in the selected workspace or attached MCP client.
 
 ## Add comparison telemetry
 
