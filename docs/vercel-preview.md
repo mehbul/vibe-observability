@@ -18,7 +18,7 @@ The build writes `vercel-stage/.vercel/output` in [Build Output API v3](https://
 
 ## Configure an authorized project
 
-1. Use a dedicated project in the authorized Vercel account or team. Confirm your plan allows this private staging use and its required Deployment Protection. Keep Git auto-deployments disconnected and leave custom domains unconfigured. [Vercel Hobby plan](https://vercel.com/docs/plans/hobby)
+1. Use a dedicated project in the authorized Vercel account or team **with an existing completed Production deployment**. Vercel assigns a new project's first deployment to Production even when `--prod` is omitted. If the authorized staging project has no existing Production deployment, stop before deploying. Do not bootstrap one under this preview-only scope. Confirm your plan allows this private staging use. Keep Git auto-deployments disconnected and leave custom domains unconfigured. [First deployment behavior](https://vercel.com/docs/cli/deploy#prod) · [Vercel Hobby plan](https://vercel.com/docs/plans/hobby)
 2. In **Settings → Deployment Protection**, enable **Vercel Authentication** for preview deployments. **Standard Protection** covers previews. Review deployment exceptions and keep the preview without bypass links, shared-access links or exception domains. Invite only the intended reviewers through the approved Vercel account or team. [Protection scope and settings](https://vercel.com/docs/deployment-protection/methods-to-protect-deployments/vercel-authentication)
 3. Enable automatic exposure of system environment variables for the runtime. Add `VIBE_PREVIEW_TOKEN` as a **Sensitive** variable scoped to **Preview**. Generate 32 random bytes and encode them as lowercase hex (for example, with `openssl rand -hex 32` in a private terminal). Store and share the credential through your approved secret manager. Do not add it to source, `.vercel/output`, or a public link. [System variables](https://vercel.com/docs/environment-variables/system-environment-variables) · [CLI environment variables](https://vercel.com/docs/cli/env)
 
@@ -28,10 +28,16 @@ From the repository root, after confirming the project, team and protection sett
 npm run build:vercel-preview
 cd vercel-stage
 vercel link --project "$VERCEL_PREVIEW_PROJECT" --scope "$VERCEL_TEAM"
+vercel list "$VERCEL_PREVIEW_PROJECT" --environment production --status READY --scope "$VERCEL_TEAM"
+```
+
+Set `VERCEL_PREVIEW_PROJECT` and `VERCEL_TEAM` to the existing authorized project and account slugs. Confirm the link and the listed READY Production deployment belong to that dedicated project. Run the next command only after the preflight succeeds. [CLI list](https://vercel.com/docs/cli/list)
+
+```sh
 vercel deploy --prebuilt --archive=tgz --scope "$VERCEL_TEAM"
 ```
 
-Set `VERCEL_PREVIEW_PROJECT` and `VERCEL_TEAM` to the existing authorized project and account slugs. Confirm the link points to that project before running the deploy command. Use the resulting deployment-specific Preview URL. Keep deployment protection enabled and use Preview scope throughout. Leave production aliases, project domains and integrations untouched. [CLI link](https://vercel.com/docs/cli/link) · [CLI deploy](https://vercel.com/docs/cli/deploy)
+Confirm the dashboard classifies the new deployment as **Preview**, then use its deployment-specific URL. Keep deployment protection enabled and use Preview scope throughout. Leave production aliases, project domains and integrations untouched. [CLI link](https://vercel.com/docs/cli/link) · [CLI deploy](https://vercel.com/docs/cli/deploy)
 
 ## Validate the hosted boundary and roll back
 
