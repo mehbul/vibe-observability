@@ -9,3 +9,5 @@ __pycache__/
 .wrangler/
 .dev.vars*
 cloudflare/wrangler.private.json
+
+/vercel-stage/.vercel/

@@ -15,6 +15,7 @@
     "setup": "node scripts/setup.js",
     "private": "node --env-file=.vibe/reader.env --env-file=.vibe/ingest.env src/server.js",
     "private:sample": "node --env-file=.vibe/ingest.env scripts/sample.js",
-    "private:otel-sample": "node --env-file=.vibe/ingest.env scripts/otel-sample.js"
+    "private:otel-sample": "node --env-file=.vibe/ingest.env scripts/otel-sample.js",
+    "build:vercel-preview": "node scripts/build-vercel-preview.js"
   }
 }

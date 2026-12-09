@@ -24,7 +24,7 @@ The demo requires no account, dependency install or inference key. For an alread
 
 ![Fictional checkout incident with the investigation composer, cited findings, and evidence timeline](docs/images/incident-workspace.png)
 
-[Mobile workstation](docs/images/workstation-mobile.png) · [Agent brief preview](docs/images/agent-brief.png) · [Design system](DESIGN.md)
+[Mobile workstation](docs/images/workstation-mobile.png) · [Agent brief preview](docs/images/agent-brief.png) · [Design system](DESIGN.md) · [Private Vercel preview](docs/vercel-preview.md)
 
 ## Run it with your own app
 
@@ -66,7 +66,7 @@ A structured intake event contains a failing request and up to eight typed child
 
 ## Repository map
 
-`src/` contains the SDK, HTTP service, shared validation and query plans. `public/` contains the dashboard. `migrations/` is shared by SQLite and D1. `cloudflare/` contains the optional Worker and its pinned CLI. `agent/` contains the optional MCP server. `fixtures/`, `scripts/` and `test/` contain the sample catalog, replay tool and verification suite.
+`src/` contains the SDK, HTTP service, shared validation and query plans. `public/` contains the dashboard. `migrations/` is shared by SQLite and D1. `cloudflare/` contains the optional Worker and its pinned CLI. `agent/` contains the optional MCP server. `vercel-stage/` contains the protected fictional preview adapter. `fixtures/`, `scripts/` and `test/` contain the sample catalog, replay tool and verification suite.
 
 ## Contributing
 

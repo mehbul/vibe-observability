@@ -87,6 +87,10 @@ The browser smoke test exercises the real local entry point at 1440, 390 and 320
 
 [Desktop](images/incident-workspace.png) · [Mobile](images/workstation-mobile.png) · [Handoff dialog](images/agent-brief.png)
 
+## Private Vercel preview checkpoint
+
+`npm run build:vercel-preview` creates a standalone read-only Node function in `vercel-stage/.vercel/output`. `node --test test/vercel-preview.test.js` exercises its packaged HTTP entry, including anonymous asset and API denial, bad configuration, search, pagination, evidence and download, and rejected ingest and model requests. `python3 test/browser_smoke.py` covers app-authenticated preview search, keyboard navigation, evidence, handoff, export, replay and axe at desktop and two phone widths. Vercel routing and Deployment Protection still require acceptance against an authorized protected Preview URL. The runbook includes packaging, exact host checks, rollback and a durable storage comparison. [Private Vercel preview](vercel-preview.md)
+
 ## Remaining release work
 
 A real Cloudflare account, custom domain, remote D1, live free-plan enforcement and scheduled retention under production traffic have not been exercised. Load, D1 restoration, client-specific MCP configuration and assistive-technology compatibility need installation-specific verification. Use the deployment checklist before connecting sensitive workloads. [Operations](operations.md)

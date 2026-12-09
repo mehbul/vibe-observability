@@ -592,13 +592,17 @@ async function loadPage(history, focusList = false) {
     overview = data;
     cursors = history;
     $("mode").textContent = overview.demo
-      ? "Fictional demo"
+      ? overview.preview
+        ? "Protected fictional preview"
+        : "Fictional demo"
       : "Private workspace";
     $("range").textContent =
       cursors.length > 1 || overview.hasMore
         ? "Page " + cursors.length + " · newest failure first"
         : "Newest failure first";
-    $("retention").textContent = overview.retentionDays + "-day retention";
+    $("retention").textContent = overview.preview
+      ? "Frozen fictional snapshot"
+      : overview.retentionDays + "-day retention";
     $("pages").hidden = cursors.length === 1 && !overview.hasMore;
     $("previous").disabled = cursors.length < 2;
     $("next").disabled = !overview.hasMore;

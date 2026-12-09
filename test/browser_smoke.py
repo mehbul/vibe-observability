@@ -47,10 +47,11 @@ def audit(page, scenario):
     assert not violations, (scenario, violations)
     print(f"axe-core: {scenario} passed.")
 
-def demo(browser, url, folder):
+def demo(browser, url, folder, token=None):
     for width, height in [(1440, 920), (390, 844), (320, 740)]:
         context = browser.new_context(viewport={"width": width, "height": height},
-                                      permissions=["clipboard-read", "clipboard-write"])
+                                      permissions=["clipboard-read", "clipboard-write"],
+                                      http_credentials={"username":"viewer","password":token} if token else None)
         page = context.new_page()
         errors = []
         requests = []
@@ -73,6 +74,9 @@ def demo(browser, url, folder):
             page.unroute("**/api/v1/incidents")
         expect(page.get_by_role("heading", name="Upstream timeout")).to_be_visible()
         expect(page.locator("#total")).to_have_text("80")
+        expect(page.locator("#mode")).to_have_text("Protected fictional preview" if token else "Fictional demo")
+        if token:
+            expect(page.locator("#retention")).to_have_text("Frozen fictional snapshot")
         expect(page.get_by_role("checkbox", name="Ask local model for hypotheses")).to_have_count(0)
         suggestion = page.get_by_role("button", name="Compare success", exact=True)
         suggestion.focus()
@@ -284,6 +288,9 @@ if __name__ == "__main__":
         try:
             with launch(["npm", "run", "demo"], {}) as url:
                 demo(browser, url, folder)
+            token=secrets.token_hex(32)
+            with launch(["node","test/vercel-preview-host.mjs"],{"VERCEL_ENV":"preview","VIBE_PREVIEW_TOKEN":token}) as url:
+                demo(browser,url,folder,token)
             live(browser, folder)
             catalog_pages(browser, folder)
             model_assisted(browser, folder)
