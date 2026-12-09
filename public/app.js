@@ -222,6 +222,14 @@ function agentBrief(d, answer) {
     d.title,
     answer.focus,
   ];
+  if (d.evidenceVersion) {
+    const args = { id: d.id, expectedEvidenceVersion: d.evidenceVersion };
+    lines.push(
+      "Evidence pin for local MCP (not an access credential)",
+      "Call investigate_incident with the arguments below to read this brief's evidence. If it changed or is unavailable, ask for a refreshed brief instead of using live replacements.",
+      JSON.stringify(args),
+    );
+  }
   for (const [label, entries] of [
     ["Observed", answer.observations],
     ["Hypotheses", answer.hypotheses],

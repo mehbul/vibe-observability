@@ -6,6 +6,8 @@ import {
 import { validQuestion } from "../public/investigation.js";
 import { isOtlp, otlpPlan, otlpError } from "./otel.js";
 import http from "node:http";
+import { randomBytes } from "node:crypto";
+import { pinEvidence, validEvidenceVersion } from "./evidence-pin.js";
 import {
   challenge,
   credentials,
@@ -100,6 +102,7 @@ async function payload(req) {
 export function makeServer(options) {
   const { demo, read, write, localModel, sourceMap } = options;
   const assist = modelAssistant(localModel);
+  const pinKey = demo ? randomBytes(32) : read;
   if (!demo) mkdirSync(dirname(options.path), { recursive: true, mode: 0o700 });
   const store = new Store(options.path, options);
   if (demo) seed(store);
@@ -222,9 +225,20 @@ export function makeServer(options) {
             );
             return json(200, makeBundle(detail.events, detail.context));
           }
+          const snapshot = { ...detail, ...sourceConnections(detail, sourceMap) };
+          const version = pinEvidence(snapshot, pinKey);
+          const expected = req.headers["vibe-evidence-version"];
+          if (expected !== undefined) {
+            requireInput(
+              validEvidenceVersion(expected),
+              "Invalid evidence version.",
+            );
+            if (expected !== version)
+              return json(409, { state: "evidence_changed" });
+          }
           return json(200, {
-            ...detail,
-            ...sourceConnections(detail, sourceMap),
+            ...snapshot,
+            evidenceVersion: version,
             ...(localModel && !demo
               ? { localModel: { version: evidenceVersion(detail) } }
               : {}),

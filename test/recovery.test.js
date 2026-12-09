@@ -101,7 +101,12 @@ test("live SQLite backup restores into fresh storage, preserves API evidence and
     assert.equal(statSync(target).mode & 0o777, 0o600);
     restored = await startFixtureWorkspace(target);
     assert.equal((await get(restored, detailPath, source.read)).status, 401);
-    assert.deepEqual(await (await get(restored, detailPath)).json(), expected);
+    const restoredDetail = await (await get(restored, detailPath)).json();
+    const { evidenceVersion: restoredPin, ...restoredEvidence } = restoredDetail;
+    const { evidenceVersion: sourcePin, ...sourceEvidence } = expected;
+    assert.match(restoredPin, /^[a-f0-9]{64}$/);
+    assert.notEqual(restoredPin, sourcePin);
+    assert.deepEqual(restoredEvidence, sourceEvidence);
     assert.deepEqual(
       await (await get(restored, detailPath + "/bundle")).json(),
       expectedBundle,
