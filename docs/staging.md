@@ -1,16 +1,16 @@
 # Private Cloudflare staging
 
-Use a dedicated synthetic workspace in an existing Workers Free account. An administrator must identify the account and an unused hostname in a Cloudflare-managed zone, confirm the plan and available D1 allowance, and authorize the staging changes. Use an existing Cloudflare Access Free organization within its allowance. An existing domain and plan avoid buying resources. The read-only `wrangler whoami` check reported no authenticated identity in this environment.
+Use a dedicated synthetic workspace in an existing Workers Free account. An administrator must designate the account, confirm the plan and available D1 allowance, and authorize the staging changes. Prefer the account’s built-in `workers.dev` namespace, so no custom domain or DNS change is needed. Use an existing Cloudflare Zero Trust Free organization within its allowance. If Zero Trust is not already enabled, pause for the account owner: [Free onboarding asks for payment details](https://developers.cloudflare.com/learning-paths/secure-internet-traffic/initial-setup/create-zero-trust-org/). The read-only `wrangler whoami` check reported no authenticated identity in this environment.
 
-Creating a Worker requires Workers product **Admin**. Deploying to an existing Worker requires **Editor**. D1 creation and migration require **D1 Write**. Attaching the custom domain requires **Workers Routes Write** on its zone and a Workers role with Custom Domains access. An Access administrator can manage the Access policy independently. Supply the approved deployment credential through the operator's secure credential mechanism. [Workers roles](https://developers.cloudflare.com/workers/authorization/workers/) · [D1 permissions](https://developers.cloudflare.com/api/d1/methods/create/) · [Access pricing](https://www.cloudflare.com/plans/zero-trust-services/)
+Creating a Worker requires Workers product **Admin**. Deploying to an existing Worker requires **Editor**. D1 creation and migration require **D1 Write**. If a custom domain was explicitly selected instead, attaching it requires **Workers Routes Write** on its zone and a Workers role with Custom Domains access. An Access administrator can manage the Access policy independently. Supply the approved deployment credential through the operator's secure credential mechanism. [Workers roles](https://developers.cloudflare.com/workers/authorization/workers/) · [D1 permissions](https://developers.cloudflare.com/api/d1/methods/create/) · [Access pricing](https://www.cloudflare.com/plans/zero-trust-services/)
 
 ## Protect the hostname first
 
-Create a self-hosted Access application for the entire staging hostname, without path exceptions or Bypass policies. Allow only the designated human identities. Give command-line probes a time-limited service token under a dedicated **Service Auth** policy. The two Cloudflare Access headers carry the service token and HTTP Authorization carries the separate Vibe token. Keep `run_worker_first: true`, `workers_dev: false` and `preview_urls: false` so all assets pass through Vibe's auth guard and the Access hostname is the only entry. [Access service tokens](https://developers.cloudflare.com/cloudflare-one/access-controls/service-credentials/service-tokens/) · [Worker-first routing](https://developers.cloudflare.com/workers/static-assets/binding/#run_worker_first)
+Deploy the new Worker with all hostnames and previews disabled. Then enable [per-Worker Cloudflare Access](https://developers.cloudflare.com/workers/configuration/cloudflare-access/#protect-one-worker) for **All traffic** on this Worker only, without path exceptions or Bypass policies. Never enable account-wide protection. A custom-domain setup may instead use a self-hosted Access application for the entire staging hostname. Allow only the designated human identities. Give command-line probes a time-limited service token under a dedicated **Service Auth** policy. The two Cloudflare Access headers carry the service token and HTTP Authorization carries the separate Vibe token. Keep `run_worker_first: true` and `preview_urls: false` throughout. Leave `workers_dev: false` until Access is in place, and do not add any other entry point. [Access service tokens](https://developers.cloudflare.com/cloudflare-one/access-controls/service-credentials/service-tokens/) · [Worker-first routing](https://developers.cloudflare.com/workers/static-assets/binding/#run_worker_first)
 
 ## Prepare the approved account
 
-Run from the reviewed checkout. Set `CLOUDFLARE_ACCOUNT_ID`, `STAGING_HOST` and the approved credential in the environment. These commands create and deploy resources only after explicit staging authorization.
+Run from the reviewed checkout. Set `CLOUDFLARE_ACCOUNT_ID` and the approved credential in the environment. Set `STAGING_HOST` to the exact hostname for the new Worker under the account's [built-in `workers.dev` namespace](https://developers.cloudflare.com/workers/configuration/routing/workers-dev/), unless an explicitly approved custom hostname is being used. These commands create and deploy resources only after explicit staging authorization.
 
 ```sh
 npm ci --prefix cloudflare --ignore-scripts --no-audit --no-fund
@@ -34,6 +34,10 @@ if(!/^[a-f0-9]{32}$/i.test(CLOUDFLARE_ACCOUNT_ID??"") ||
 const cfg=JSON.parse(readFileSync("cloudflare/wrangler.json","utf8"));
 cfg.name="vibe-obs-staging";
 cfg.account_id=CLOUDFLARE_ACCOUNT_ID;
+cfg.workers_dev=false;
+cfg.preview_urls=false;
+delete cfg.routes;
+delete cfg.route;
 Object.assign(cfg.d1_databases[0],{database_name:"vibe-obs-staging",database_id:STAGING_D1_ID});
 writeFileSync("cloudflare/wrangler.private.json",JSON.stringify(cfg,null,2)+"\n",{flag:"wx",mode:0o600});
 NODE
@@ -43,7 +47,7 @@ NODE
 "$wrangler" secret put VIBE_INGEST_TOKEN --config "$config"
 ```
 
-Use distinct randomly generated values in the secret prompts and store them securely. Once Access covers the whole hostname, attach the route.
+Use distinct randomly generated values in the secret prompts and store them securely. Once per-Worker Access is confirmed for all traffic, enable only the approved hostname. For the no-DNS path, check that the dashboard shows the exact `workers.dev` hostname expected. Set `STAGING_CUSTOM_DOMAIN=1` only for a separately approved, already-protected custom hostname.
 
 ```sh
 node --input-type=module <<'NODE'
@@ -53,7 +57,17 @@ if(!/^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/i.test(host??""))
   throw new Error("Set the approved Access-protected hostname.");
 const path="cloudflare/wrangler.private.json";
 const cfg=JSON.parse(readFileSync(path,"utf8"));
-cfg.routes=[{pattern:host,custom_domain:true}];
+if (process.env.STAGING_CUSTOM_DOMAIN === "1") {
+  cfg.workers_dev=false;
+  cfg.routes=[{pattern:host,custom_domain:true}];
+} else {
+  if (!/^vibe-obs-staging\.[a-z0-9-]+\.workers\.dev$/i.test(host))
+    throw new Error("Set STAGING_HOST to the exact protected workers.dev hostname.");
+  cfg.workers_dev=true;
+  delete cfg.routes;
+  delete cfg.route;
+}
+cfg.preview_urls=false;
 writeFileSync(path,JSON.stringify(cfg,null,2)+"\n");
 NODE
 "$wrangler" deploy --config "$config"
@@ -115,11 +129,11 @@ console.log("Private stage passed ingress, role scope, OTLP retry and evidence c
 NODE
 ```
 
-Record the deployed version and monitor D1 usage and the scheduled sweep. Confirm that the browser requires both the Access login and the Vibe reader credential.
+Record the deployed version, measure D1 usage during the bounded synthetic probe, and verify the scheduled sweep. The [daily free-tier D1 allowance is account-wide](https://developers.cloudflare.com/changelog/post/2026-09-01-d1-free-tier-limit-enforcement/). A dedicated database isolates staging data, not quota consumption. Verify the app-level limit with a low staging-only setting, and do not deliberately exhaust the account’s provider quota. Confirm that the browser requires both the Access login and the Vibe reader credential.
 
 ## Roll back or close staging
 
-Keep Access protection in place. On a first deployment without a known-good previous version, block ingestion and detach the staging hostname. For a later code-only rollback, use the previous Worker version with a compatible schema.
+Keep Access protection in place. On a first deployment without a known-good previous version, block ingestion and disable the staging hostname (`workers_dev: false` and no custom route). For a later code-only rollback, use the previous Worker version with a compatible schema.
 
 ```sh
 "$wrangler" deployments list --config "$config"
