@@ -47,7 +47,7 @@ NODE
 "$wrangler" secret put VIBE_INGEST_TOKEN --config "$config"
 ```
 
-Use distinct randomly generated values in the secret prompts and store them securely. Once per-Worker Access is confirmed for all traffic, enable only the approved hostname. For the no-DNS path, check that the dashboard shows the exact `workers.dev` hostname expected. Set `STAGING_CUSTOM_DOMAIN=1` only for a separately approved, already-protected custom hostname.
+Use distinct randomly generated values in the secret prompts and store them securely. Optionally set `VIBE_OPERATOR_TOKEN` to a third independent secret and `VIBE_SOURCE_MAP_JSON` to a small synthetic map as documented in [source connections](source-connections.md). For a quota exercise, set Wrangler's non-secret `VIBE_DAILY_LIMIT` string to 1–1,000 in the ignored staging configuration; leave enough room for the happy-path probes first. Omit it to use 1,000. Redeploy while leaving Access protection in place. Once per-Worker Access is confirmed for all traffic, enable only the approved hostname. For the no-DNS path, check that the dashboard shows the exact `workers.dev` hostname expected. Set `STAGING_CUSTOM_DOMAIN=1` only for a separately approved, already-protected custom hostname.
 
 ```sh
 node --input-type=module <<'NODE'
@@ -82,7 +82,7 @@ Load `STAGING_ACCESS_ID`, `STAGING_ACCESS_SECRET`, `VIBE_READ_TOKEN` and `VIBE_I
 node --input-type=module <<'NODE'
 import assert from "node:assert/strict";
 import {example} from "./scripts/otel-sample.js";
-const {STAGING_HOST,STAGING_ACCESS_ID,STAGING_ACCESS_SECRET,VIBE_READ_TOKEN,VIBE_INGEST_TOKEN}=process.env;
+const {STAGING_HOST,STAGING_ACCESS_ID,STAGING_ACCESS_SECRET,VIBE_READ_TOKEN,VIBE_INGEST_TOKEN,VIBE_OPERATOR_TOKEN}=process.env;
 assert.match(STAGING_HOST,/^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/i);
 assert([STAGING_ACCESS_ID,STAGING_ACCESS_SECRET,VIBE_READ_TOKEN,VIBE_INGEST_TOKEN].every(Boolean));
 const gate={"CF-Access-Client-Id":STAGING_ACCESS_ID,"CF-Access-Client-Secret":STAGING_ACCESS_SECRET};
@@ -125,6 +125,24 @@ for(const suffix of ["","/bundle"]){
 }
 const detail=await call("/api/v1/incidents/"+id,headers).then(r=>r.json());
 assert(detail.context.some(e=>e.ref==="L1") && detail.context.some(e=>e.ref==="S1"));
+assert.match(detail.evidenceVersion,/^[a-f0-9]{64}$/);
+assert.equal(await status("/api/v1/incidents/"+id,{
+  ...headers,"Vibe-Evidence-Version":detail.evidenceVersion,
+}),200);
+if (VIBE_OPERATOR_TOKEN) {
+  const actionPath="/api/v1/incidents/"+id+"/status";
+  const operator={...gate,Authorization:"Bearer "+VIBE_OPERATOR_TOKEN,"X-Vibe-Operator":"1"};
+  const action=(current,status)=>({status,revision:current.revision,anchor:current.anchor});
+  assert.equal(detail.lifecycle.status,"open","Use a fresh synthetic staging incident");
+  const resolve=action(detail.lifecycle,"resolved");
+  assert.equal(await status(actionPath,{...headers,"X-Vibe-Operator":"1"},resolve),401);
+  assert.equal(await status(actionPath,operator,resolve),200);
+  const reread=await call("/api/v1/incidents/"+id,headers).then(r=>r.json());
+  assert.equal(reread.lifecycle.status,"resolved");
+  assert.equal(await status(actionPath,operator,action(reread.lifecycle,"open")),200);
+  const reopened=await call("/api/v1/incidents/"+id,headers).then(r=>r.json());
+  assert.equal(reopened.lifecycle.status,"open");
+}
 console.log("Private stage passed ingress, role scope, OTLP retry and evidence checks.");
 NODE
 ```

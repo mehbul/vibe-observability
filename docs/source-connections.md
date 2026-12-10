@@ -1,6 +1,6 @@
 # Incident source connections
 
-The Node workspace can label a failed trace or correlated deployment with a source connection. An operator supplies the release-to-commit map. The workstation matches only retained evidence and lets a reader open the configured GitHub commit or file. The workspace never fetches code or calls GitHub. The public demo uses fictional repository names and displays its mappings as text.
+The Node and Cloudflare Workers workspaces can label a failed trace or correlated deployment with a source connection. An operator supplies the release-to-commit map. The workstation matches only retained evidence and lets a reader open the configured GitHub commit or file. The workspace never fetches code or calls GitHub. The public demo uses fictional repository names and displays its mappings as text.
 
 ## Configure the local Node workspace
 
@@ -8,13 +8,17 @@ Copy [the fictional mapping example](../fixtures/sources.json) to `.vibe/sources
 
 Each entry has `service`, `release`, a GitHub `owner/repository` and a full lowercase 40-hex `commit`. An optional `locations` array supplies exact rules keyed by route template, HTTP method, failure `kind` and failed span `stage`. Each rule has a repository-relative ASCII `path` and an optional positive `line`. Entries must be unique per service and release, and rules unique per route, method, kind and stage. The map is limited to 64 KiB, 128 releases and 32 rules per release. Paths with traversal, encoded segments, query strings or an absolute origin are rejected. Permalinks use a fixed `https://github.com/` origin. [GitHub file permalinks](https://docs.github.com/en/repositories/working-with-files/using-files/getting-permanent-links-to-files)
 
+## Configure Cloudflare Workers
+
+Set `VIBE_SOURCE_MAP_JSON` as a Worker secret containing the compact JSON itself, not a path. Validate against the Worker build's catalog (the bundled catalog by default). Keep the map out of Git, Wrangler config, GitHub Actions logs and public assets. Cloudflare limits an individual [binding to 5 KB](https://developers.cloudflare.com/workers/platform/limits/#environment-variables); this Worker caps the UTF-8 JSON at 5,000 bytes. The larger Node file limit does not apply. Invalid configuration returns 503 on authenticated incident detail without revealing the input. Removing the optional secret disables source mapping.
+
 ## Read the evidence
 
 - **Exact operator mapping** means one file rule matched a recorded failed span and the request tuple for that service and release. It does not establish that the line executed or caused the incident.
 - **Configured release commit** means the operator supplied a commit for the observed release. Deployment markers and failures without a unique file rule use the commit. Ambiguous file rules fall back to this state.
 - **Source unknown** means the operator supplied no commit for the observed release. Successful requests and logs have no source projection in this increment.
 
-When enabled, incident detail and `investigate_incident` over read-only MCP include `sources` keyed by each evidence row's `ref`. The agent brief includes these labels and configured locations, so review them before sharing. The redacted bundle excludes repository names, SHAs, source paths, line numbers and links. Intake cannot submit these fields. No source map data is sent to optional model inference or stored in the telemetry database. The optional Cloudflare adapter and frozen Vercel preview have no source mapping in this increment.
+When enabled, incident detail and `investigate_incident` over read-only MCP include `sources` keyed by each evidence row's `ref`. The agent brief includes these labels and configured locations, so review them before sharing. The redacted bundle excludes repository names, SHAs, source paths, line numbers and links. Intake cannot submit these fields. No source map data is sent to optional model inference or stored in the telemetry database. The frozen Vercel preview has no source mapping.
 
 ## Repeatable fictional benchmarks
 

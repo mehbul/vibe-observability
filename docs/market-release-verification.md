@@ -15,7 +15,7 @@ Scope: the single-workspace release candidate in draft PR #2. This is not a form
 
 ## Remaining hosted gates
 
-Cloudflare Workers and D1 are the only hosted deployment target. The Worker and D1 emulator checks are not a live deployment. Follow the [private Cloudflare staging runbook](staging.md) to verify Cloudflare Access denial, scoped application credentials, synthetic OTLP intake and retry, persistence, retention, quota usage, and Time Travel recovery. Start with no routable hostname or preview, keep real telemetry out, and do not change DNS or enable a paid plan for staging.
+Cloudflare Workers and D1 are the only hosted deployment target. The Worker and D1 emulator checks are not a live deployment. The local Worker also issues evidence-version pins, rejects stale pins, supports private source mappings, and permits a bounded staging quota. Follow the [private Cloudflare staging runbook](staging.md) to verify Cloudflare Access denial, scoped application credentials, synthetic OTLP intake and retry, persistence, retention, quota usage, and Time Travel recovery. Start with no routable hostname or preview, keep real telemetry out, and do not change DNS or enable a paid plan for staging.
 
 The earlier protected Vercel demo was read-only. The Vercel adapter tests above are historical local evidence, not an active rollout, and Turso was not provisioned.
 

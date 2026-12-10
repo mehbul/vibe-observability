@@ -36,8 +36,10 @@ def main():
         env = {**os.environ, "WRANGLER_SEND_METRICS": "false", "WRANGLER_LOG_PATH": tmp + "/wrangler.log",
                "CI": "true", "XDG_CONFIG_HOME": tmp + "/config", "XDG_CACHE_HOME": tmp + "/cache"}
         read, write = secrets.token_hex(32), secrets.token_hex(32)
+        source_map = json.dumps(json.loads(Path("fixtures/sources.json").read_text()), separators=(",", ":"))
+        source_env = f"VIBE_SOURCE_MAP_JSON={source_map}\n"
         variables = Path(tmp, "credentials.env")
-        variables.write_text(f"VIBE_READ_TOKEN={read}\nVIBE_INGEST_TOKEN={write}\n")
+        variables.write_text(f"VIBE_READ_TOKEN={read}\nVIBE_INGEST_TOKEN={write}\n{source_env}")
         subprocess.run(wrangler + ["d1", "migrations", "apply", "DB", *config],
                        env=env, check=True, stdout=subprocess.DEVNULL)
         if os.environ.get("VIBE_D1_LOAD") == "1":
@@ -75,6 +77,12 @@ def main():
                 detail_path = "/api/v1/incidents/" + first.json()["incident"]
                 initial = api.get(detail_path, headers=reader).json()
                 assert initial["comparison"]["state"] == "insufficient"
+                assert initial["sources"][0]["status"] == "exact_mapping"
+                assert initial["sources"][0]["href"].endswith("/src/payments/gateway-client.ts#L84")
+                pinned = {**reader, "Vibe-Evidence-Version": initial["evidenceVersion"]}
+                assert api.get(detail_path, headers=pinned).ok
+                assert api.get(detail_path, headers={**reader, "Vibe-Evidence-Version": "bad"}).status == 400
+                assert api.get(detail_path, headers={**auth, "Vibe-Evidence-Version": "bad"}).status == 401
                 for i in (1, 2):
                     earlier = datetime.fromisoformat(event["occurredAt"]) - timedelta(seconds=i)
                     stamp = earlier.isoformat(timespec="milliseconds").replace("+00:00", "Z")
@@ -85,7 +93,12 @@ def main():
                     assert api.post(path, data=failing, headers=auth).status == 201
                     assert api.post("/api/v1/signals", data=healthy, headers=auth).status == 201
                 snapshot = api.get(detail_path, headers=reader).json()
+                conflict = api.get(detail_path, headers=pinned)
+                assert conflict.status == 409 and conflict.json() == {"state": "evidence_changed"}
                 assert snapshot["context"][0]["ref"] == "S1"
+                bundle = api.get(detail_path + "/bundle", headers=reader).text()
+                for private in ("sources", "evidenceVersion", "shop-checkout", "gateway-client"):
+                    assert private not in bundle
                 assert snapshot["comparison"]["medianMs"] == {"failed": 2150, "healthy": 300}
                 scoped = api.get("/api/v1/incidents?q=checkout&limit=1",headers=reader)
                 assert scoped.ok and len(scoped.json()["incidents"]) == 1
@@ -122,13 +135,15 @@ def main():
         subprocess.run(wrangler + ["d1","migrations","apply","DB",*fresh_config],
                        env=env,check=True,stdout=subprocess.DEVNULL,timeout=30)
         new_read,new_write = secrets.token_hex(32),secrets.token_hex(32)
-        variables.write_text(f"VIBE_READ_TOKEN={new_read}\nVIBE_INGEST_TOKEN={new_write}\n")
+        variables.write_text(f"VIBE_READ_TOKEN={new_read}\nVIBE_INGEST_TOKEN={new_write}\n{source_env}")
         with local_worker(tmp,wrangler,fresh_config,env,variables,new_read,new_write) as url:
             with sync_playwright() as p:
                 api = p.request.new_context(base_url=url)
                 assert api.get(detail_path,headers=reader).status == 401
                 auth = {"Authorization":"Bearer "+new_read}
-                assert api.get(detail_path,headers=auth).json() == snapshot
+                restored = api.get(detail_path,headers=auth).json()
+                assert restored.pop("evidenceVersion") != snapshot.pop("evidenceVersion")
+                assert restored == snapshot
                 assert api.get("/api/v1/incidents",headers=auth).json()["incidents"][0]["count"] == 3
                 writer = {"Authorization":"Bearer "+new_write}
                 assert api.post(path,data=event,headers=writer).json()["duplicate"]
@@ -137,6 +152,21 @@ def main():
                 api.dispose()
             subprocess.run(["node","test/otel-http.js"],check=True,env={
                 **env,"VIBE_OTLP_FIXTURE_ORIGIN":url,"VIBE_READ_TOKEN":new_read,"VIBE_INGEST_TOKEN":new_write})
+            with sync_playwright() as p:
+                api = p.request.new_context(base_url=url)
+                prior = api.get(detail_path,headers=auth).json()["evidenceVersion"]
+                api.dispose()
+        remapped = source_env.replace("gateway-client.ts", "gateway-v2.ts")
+        variables.write_text(f"VIBE_READ_TOKEN={new_read}\nVIBE_INGEST_TOKEN={new_write}\n{remapped}VIBE_DAILY_LIMIT=1\n")
+        with local_worker(tmp,wrangler,fresh_config,env,variables,new_read,new_write) as url:
+            with sync_playwright() as p:
+                api = p.request.new_context(base_url=url)
+                updated = api.get(detail_path,headers=auth).json()
+                assert updated["sources"][0]["location"]["path"].endswith("gateway-v2.ts")
+                assert api.get(detail_path,headers={**auth,"Vibe-Evidence-Version":prior}).status == 409
+                assert api.post(path,data=event,headers=writer).json()["duplicate"]
+                assert api.post(path,data={**event,"eventId":str(uuid.uuid4())},headers=writer).status == 429
+                api.dispose()
         print("Local D1: SQL export restored to fresh state, with matching evidence, deduplication and writable counters.")
 
 

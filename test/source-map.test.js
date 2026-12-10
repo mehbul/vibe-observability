@@ -187,3 +187,13 @@ test("source config rejects untrusted origins, traversal, aliases and ambiguous 
   assert.equal(config({ ...env, VIBE_SOURCE_MAP: "" }, false).sourceMap, null);
   assert.equal(config(env, true).sourceMap.fictional, true);
 });
+
+test("Worker source settings enforce byte limits before projecting citations", async () => {
+  const { parseSourceMap } = await import("../src/source-map-core.js");
+  const empty = { services: [], routes: [], releases: [] };
+  const exactly = "[]".padEnd(5000);
+  assert.equal(parseSourceMap(exactly, empty, false, 5000).mapped.size, 0);
+  assert.throws(() => parseSourceMap(exactly + " ", empty, false, 5000), /Invalid source map/);
+  assert.throws(() => parseSourceMap('["' + "é".repeat(2499) + '"]', empty, false, 5000),
+    /Invalid source map/);
+});

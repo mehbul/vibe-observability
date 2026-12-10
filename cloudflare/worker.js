@@ -1,4 +1,6 @@
 import { isOtlp, otlpPlan, otlpError } from "../src/otel.js";
+import { parseSourceMap, sourceConnections } from "../src/source-map-core.js";
+import { pinEvidence, validEvidenceVersion } from "../src/evidence-pin.js";
 import { signalPlan } from "../src/signals.js";
 import { transitionPlan } from "../src/lifecycle.js";
 import catalog from "../fixtures/catalog.json";
@@ -20,7 +22,23 @@ import {
 } from "../src/queries.js";
 
 // Conservative hard bounds for a single Free-plan workspace.
-const options = { catalog, days: 7, daily: 1000, capacity: 5000 };
+const bounds = { catalog, days: 7, daily: 1000, capacity: 5000 };
+function workspaceOptions(env) {
+  const value = env.VIBE_DAILY_LIMIT;
+  if (value === undefined) return bounds;
+  if (typeof value !== "string" || !/^[1-9][0-9]{0,3}$/.test(value) ||
+      Number(value) > bounds.daily) throw new Error("Invalid Worker quota.");
+  return { ...bounds, daily: Number(value) };
+}
+
+let cachedSource;
+function workerSourceMap(raw) {
+  if (raw === undefined) return null;
+  if (cachedSource?.raw === raw) return cachedSource.map;
+  const map = parseSourceMap(raw, catalog, false, 5_000);
+  cachedSource = { raw, map };
+  return map;
+}
 const staticFiles = new Set([
   "/",
   "/style.css",
@@ -81,6 +99,7 @@ export default {
       );
       if (url.search && url.pathname !== "/api/v1/incidents")
         throw new InputError("Resource unavailable.", 404);
+      const options = workspaceOptions(env);
       const path = url.pathname,
         auth = req.headers.get("authorization") ?? "";
       if (
@@ -167,8 +186,16 @@ export default {
         return json(bundle, 200, {
           "Content-Disposition": 'attachment; filename="vibe-fixture.json"',
         });
+      const snapshot = { ...detail, ...sourceConnections(detail, workerSourceMap(env.VIBE_SOURCE_MAP_JSON)) };
+      const version = pinEvidence(snapshot, env.VIBE_READ_TOKEN);
+      const expected = req.headers.get("vibe-evidence-version");
+      if (expected !== null) {
+        requireInput(validEvidenceVersion(expected), "Invalid evidence version.");
+        if (expected !== version) return json({ state: "evidence_changed" }, 409);
+      }
       return json({
-        ...detail,
+        ...snapshot,
+        evidenceVersion: version,
         ...(env.VIBE_OPERATOR_TOKEN ? { operatorActions: true } : {}),
         bundle,
       });
@@ -196,7 +223,7 @@ export default {
     }
   },
   async scheduled(_controller, env) {
-    const statements = pruneStatements(options, Date.now(), 500);
+    const statements = pruneStatements(bounds, Date.now(), 500);
     await env.DB.batch(
       statements.map(([sql, args]) => env.DB.prepare(sql).bind(...args)),
     );
