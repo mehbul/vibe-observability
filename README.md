@@ -24,16 +24,15 @@ The demo requires no account, dependency install or inference key. For an alread
 
 ![Fictional checkout incident with the investigation composer, cited findings, and evidence timeline](docs/images/incident-workspace.png)
 
-[Mobile workstation](docs/images/workstation-mobile.png) · [Agent brief preview](docs/images/agent-brief.png) · [Design system](DESIGN.md) · [Private Vercel preview](docs/vercel-preview.md)
+[Mobile workstation](docs/images/workstation-mobile.png) · [Agent brief preview](docs/images/agent-brief.png) · [Design system](DESIGN.md) · [Private Cloudflare staging](docs/staging.md)
 
 ## Run it with your own app
 
-Use the Node SDK to capture a failed request and its child spans. One private workspace uses an ingest credential for writers and a separate credential for readers. The Node service stores data in local SQLite. A second target runs the same workflow on Cloudflare Workers and D1. Both use the same grouping, quota and evidence rules. The local emulator and self-hosted entry points are covered by the verification suite.
+Use the Node SDK to capture a failed request and its child spans. One private workspace uses an ingest credential for writers and a separate credential for readers. The Node service stores data in local SQLite. The hosted target runs the same workflow on Cloudflare Workers and D1. Both use the same grouping, quota and evidence rules. The local emulator and self-hosted entry points are covered by the verification suite.
 
 - [First private workspace](docs/setup.md)
 - [Record your first checkout incident](docs/first-incident.md)
 - [Hosted option, free-tier tradeoffs and deployment checklist](docs/operations.md)
-- [Durable Vercel staging and recovery checklist](docs/vercel-hosting.md)
 - [SDK, HTTP API, export format and read-only MCP tools](docs/telemetry.md)
 - [Evidence-backed investigation, comparison telemetry and optional local model](docs/investigation.md)
 - [Configure incident source connections and run the fictional benchmarks](docs/source-connections.md)
