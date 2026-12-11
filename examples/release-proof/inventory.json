@@ -1,0 +1,6 @@
+{
+  "path": "/inventory",
+  "field": "remaining",
+  "reproduces": { "status": 200, "value": 21 },
+  "fixed": { "status": 200, "value": 3 }
+}
