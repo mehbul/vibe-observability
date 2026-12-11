@@ -105,3 +105,6 @@ if __name__ == "__main__":
             with tempfile.TemporaryDirectory() as tmp:
                 run(tmp,mode,width)
             print(f"{mode} {width}px: keyboard triage, scoped rejection, release recurrence, audit, cohorts passed")
+        from ownership_browser import run as check_issue_link
+        check_issue_link(mode)
+        print(f"{mode}: commit-scoped ownership and operator-only issue links passed")

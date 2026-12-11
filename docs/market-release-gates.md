@@ -30,3 +30,13 @@ Use [OWASP ASVS](https://owasp.org/projects/asvs/) as a technical control checkl
 Start with the three fictional cases in [source connections](source-connections.md) and [request cohorts](request-cohorts.md). For each, capture the same output from Vibe and from separate logs and a local Git checkpoint: failing span, deployed revision, file/line if known, comparable healthy samples and a reproducible fixture. Count operator steps or scripted actions separately from local execution time. This checks workflow coverage; without independent participants it is not usability research or a claim that people work faster.
 
 This page defines acceptance gates. The release record must give each gate an observed result and scope. Unknown remains unknown.
+
+## Five competitor workflow checks
+
+| Reference | Vibe acceptance check | What the check does not prove |
+| --- | --- | --- |
+| [Sentry environments](https://docs.sentry.io/api/environments/list-a-projects-environments/) | Send the same event ID and a staging-only deploy to isolated localhost stores. Production and staging show independent incidents, credentials, release evidence, and state. Reject a misbound database. | The two paths are not different browser origins. |
+| [SigNoz trace details](https://signoz.io/docs/userguide/span-details/) | Use two instrumented services with a real OTLP parent/child chain, timing, and a span-linked log. Display missing edges without inventing a parent. | Missing or dropped spans cannot be reconstructed. |
+| [SigNoz application metrics](https://signoz.io/docs/apm-and-distributed-tracing/application-details/) | Show pre/post request volume and 5xx rates with complete comparable aggregate counts. Withhold rates when coverage is partial, missing, or zero. | A higher error rate is observed evidence, not proof a deployment caused it. |
+| [Sentry GitHub integration](https://sentry.io/integrations/github/) | Use exact source paths and revision-specific CODEOWNERS data for suggested ownership. A scoped operator can attach or remove a same-repository GitHub issue; readers cannot write. | A suggestion is not a team assignment or GitHub sync. |
+| [SigNoz alerting](https://signoz.io/docs/setup-alerts-notification/) | Show observed regression and qualified rate-spike alerts in the environment inbox, with durable deduplication and no alert for insufficient metrics. | An in-app feed is not paging, webhook delivery, or an on-call suite. |

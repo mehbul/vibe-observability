@@ -62,7 +62,7 @@ try {
     bundle: true,
     legalComments: "eof",
   });
-  for (const asset of ["index.html", "app.js", "investigation.js", "style.css"])
+  for (const asset of ["index.html", "app.js", "investigation.js", "waterfall-view.js", "style.css"])
     copyFileSync(join(here, "..", "public", asset), join(data, asset));
   json(join(data, "catalog.json"), catalog);
   json(join(data, "sources.json"), sources);

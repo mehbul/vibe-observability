@@ -1,3 +1,4 @@
+import { distributedTrace } from "../fixtures/distributed-trace.js";
 import { randomBytes } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { resolve } from "node:path";
@@ -61,7 +62,8 @@ if (
     const token = process.env.VIBE_INGEST_TOKEN;
     if (!Number.isInteger(port) || port < 1 || port > 65535 || !token)
       throw new Error("Set a local port and ingest credential.");
-    const body = example();
+    const distributed = process.argv.includes("--distributed");
+    const body = distributed ? distributedTrace() : example();
     for (const path of ["traces", "logs"]) {
       const response = await fetch("http://127.0.0.1:" + port + "/v1/" + path, {
         method: "POST",
@@ -77,7 +79,8 @@ if (
         throw new Error("OTLP sample rejected (HTTP " + response.status + ").");
     }
     console.log(
-      "Accepted a fictional failure, successful comparison and correlated log over OTLP/HTTP JSON.",
+      distributed ? "Accepted a fictional checkout → order-service waterfall and span-linked log."
+        : "Accepted a fictional failure, successful comparison and correlated log over OTLP/HTTP JSON.",
     );
   } catch (error) {
     console.error(error.message);

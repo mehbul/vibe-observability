@@ -91,11 +91,23 @@ export function captureSuccess({
     durationMs,
   };
 }
+// Send every final minute from one authoritative counter at the service boundary.
+// Retries reuse the scope and minute; Vibe rejects contradictory snapshots.
+export async function sendReleaseTraffic(endpoint, token, counts) {
+  return post(endpoint, token, "/api/v1/release-traffic", counts);
+}
 export async function send(endpoint, token, event) {
   const path = ["log", "deployment", "success"].includes(event?.type)
     ? "/api/v1/signals"
     : "/api/v1/events";
-  const url = new URL(path, endpoint);
+  return post(endpoint, token, path, event);
+}
+async function post(endpoint, token, path, event) {
+  const base = new URL(endpoint);
+  if (base.username || base.password || base.search || base.hash ||
+      !["/", "/env/staging/"].includes(base.pathname))
+    throw new Error("Use the workspace origin or its /env/staging/ URL.");
+  const url = new URL("." + path, base);
   if (
     !(
       url.protocol === "https:" ||

@@ -15,7 +15,7 @@ import {
 const baseFields = ["type", "eventId", "service", "release", "occurredAt"];
 
 // Context signals share the request intake budget and storage ceiling.
-export function signalPlan(value, options, now) {
+export function signalPlan(value, options, now, graph = null) {
   const type = value?.type;
   requireInput(
     ["log", "deployment", "success"].includes(type),
@@ -86,19 +86,21 @@ export function signalPlan(value, options, now) {
     duration,
     occurred,
   ];
-  const digest = hash(JSON.stringify(fields));
+  const legacy = hash(JSON.stringify(fields));
+  const digest = graph ? hash(JSON.stringify([legacy, graph])) : legacy;
+  if (graph) fields[4] = graph.trace;
   return {
     statements: [
       [
-        `INSERT INTO signals(id,type,service,release,trace,stage,severity,code,previous_release,route,method,status,duration,occurred,received,digest)
-        SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?
+        `INSERT INTO signals(id,type,service,release,trace,stage,severity,code,previous_release,route,method,status,duration,occurred,received,digest,span_key,parent_key,start_us,end_us)
+        SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?
         WHERE (SELECT used FROM storage_meter WHERE id=1) < ?
           AND COALESCE((SELECT used FROM intake_budget WHERE bucket=?),0) < ?
         ON CONFLICT(id) DO NOTHING RETURNING id`,
         [
           ...fields,
           now,
-          digest,
+          digest, graph?.span ?? null, graph?.parent ?? null, graph?.start ?? null, graph?.end ?? null,
           options.capacity,
           Math.floor(now / day),
           options.daily,
@@ -109,7 +111,7 @@ export function signalPlan(value, options, now) {
     result([inserted, existing]) {
       if (!existing.length)
         throw new InputError("Workspace intake quota reached.", 429);
-      if (existing[0].digest !== digest)
+      if (existing[0].digest !== digest && !(graph && existing[0].digest === legacy))
         throw new InputError(
           "Signal ID already used with different content.",
           409,

@@ -43,7 +43,7 @@ export function operatorAccess(
 ) {
   requireInput(
     Boolean(operatorToken),
-    "Incident status changes are disabled.",
+    "Operator changes are disabled.",
     403,
   );
   requireInput(

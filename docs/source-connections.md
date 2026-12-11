@@ -12,6 +12,8 @@ Each entry has `service`, `release`, a GitHub `owner/repository` and a full lowe
 
 Set `VIBE_SOURCE_MAP_JSON` as a Worker secret containing the compact JSON itself, not a path. Validate against the Worker build's catalog (the bundled catalog by default). Keep the map out of Git, Wrangler config, GitHub Actions logs and public assets. Cloudflare limits an individual [binding to 5 KB](https://developers.cloudflare.com/workers/platform/limits/#environment-variables); this Worker caps the UTF-8 JSON at 5,000 bytes. The larger Node file limit does not apply. Invalid configuration returns 503 on authenticated incident detail without revealing the input. Removing the optional secret disables source mapping.
 
+[Suggest owners and link an existing GitHub issue](github-triage.md) using the mapped repository. No GitHub API credentials are required.
+
 ## Read the evidence
 
 - **Exact operator mapping** means one file rule matched a recorded failed span and the request tuple for that service and release. It does not establish that the line executed or caused the incident.

@@ -1,3 +1,6 @@
+import { trafficPlan } from "./release-traffic.js";
+import { distributedTrace } from "../fixtures/distributed-trace.js";
+import { otlpPlan } from "./otel.js";
 import { createHash } from "node:crypto";
 
 // A fictional 24-hour workload. Fixed offsets keep the same story at every launch.
@@ -74,6 +77,17 @@ export function seed(store) {
         ],
       };
       store.ingest(record);
+      if (service === "checkout-api" && i <= 1) {
+        // Keep the historical SDK failure and its stage summaries. Its trace
+        // also contains actual fictional OTLP timing records, linked by IDs.
+        const sample = distributedTrace(Date.parse(record.occurredAt),record.traceId);
+        const root = sample.traces.resourceSpans[0].scopeSpans[0].spans[0];
+        root.kind = 1;
+        root.attributes = [{key:"vibe.stage",value:{stringValue:"handler"}}];
+        for (const path of ["traces","logs"]) {
+          store.execute(otlpPlan("/v1/"+path, sample[path], store, now),true);
+        }
+      }
       // The first two checkout records can share a timestamp. Attach a log
       // to each trace so either deterministic E1 tie-break has context.
       if (i <= 1)
@@ -119,6 +133,17 @@ export function seed(store) {
             Date.parse(record.occurredAt) - 1800000,
           ).toISOString(),
         });
+      if (i === 0 && service === "checkout-api") {
+        const deployed = Date.parse(record.occurredAt) - 1_800_000;
+        const left = Math.floor(deployed / 60000) * 60000;
+        const right = Math.ceil(deployed / 60000) * 60000;
+        for (let n = 0; n < 5; n++) {
+          for (const [release, time, errors] of [["v2.8.1", left - (5-n)*60000, 1], [record.release, right + n*60000, 9]]) {
+            store.execute(trafficPlan({ service, route, method, release, minuteStart:new Date(time).toISOString(),
+              coverage:"complete", totalRequests:100, serverErrors:errors }, store, now), true);
+          }
+        }
+      }
     }
   }
 }

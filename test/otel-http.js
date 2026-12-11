@@ -1,3 +1,4 @@
+import { distributedTrace } from "../fixtures/distributed-trace.js";
 import assert from "node:assert/strict";
 import { example } from "../scripts/otel-sample.js";
 
@@ -100,6 +101,10 @@ export async function verifyOtlp({ url, read, write, deployment }, quota = false
     deployment ? ["L1", "D1", "S1"] : ["L1", "S1"],
   );
   assert.equal(detail.events[0].status, 504);
+  assert.equal(detail.waterfall.spans.length, 1);
+  assert.equal(detail.waterfall.spans[0].ref, "W1");
+  assert.equal(detail.waterfall.spans[0].durationUs, 2400000);
+  assert.equal(detail.waterfall.logs[0].span, "W1");
   assert.equal(detail.context[0].code, "deadline_exceeded");
   if (deployment) assert.equal(detail.context[1].previousRelease, deployment);
   assert.equal(detail.context.at(-1).duration, 250);
@@ -113,6 +118,19 @@ export async function verifyOtlp({ url, read, write, deployment }, quota = false
     assert.equal(response.headers.get("Retry-After"), "60");
     assert.equal((await response.json()).code, 8);
     assert.deepEqual(await (await request("logs", logs)).json(), {});
+  } else {
+    const cross = distributedTrace();
+    const root = cross.traces.resourceSpans[0].scopeSpans[0].spans[0];
+    root.attributes.push({ key: "vibe.error.kind", value: { stringValue: "capacity" } });
+    for (const endpoint of ["logs", "traces"])
+      assert.deepEqual(await (await request(endpoint, cross[endpoint])).json(), {});
+    const matched = (await get("?q=capacity")).incidents.find(row=>row.service === "checkout-api");
+    assert(matched);
+    const flow = (await get("/" + matched.id)).waterfall;
+    assert.deepEqual(flow.spans.map(s=>[s.ref, s.parent, s.service]), [
+      ["W1",null,"checkout-api"], ["W2","W1","checkout-api"], ["W3","W2","order-sync"],
+    ]);
+    assert.deepEqual(flow.logs.map(l=>l.span), ["W3"]);
   }
 }
 if (process.env.VIBE_OTLP_FIXTURE_ORIGIN) {

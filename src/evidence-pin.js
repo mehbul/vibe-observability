@@ -12,7 +12,7 @@ const ordered = (_key, value) =>
     : value;
 
 export function pinEvidence(detail, key) {
-  const { id, title, events, context, comparison, sources, releaseBaseline } = detail;
+  const { id, title, events, context, comparison, sources, releaseBaseline, releaseTraffic, waterfall } = detail;
   // The retention floor can move the lower query bound every millisecond.
   // Pin the window's anchor and the actual sampled evidence; an expired or
   // new row still changes the hash whenever it changes a cited result.
@@ -21,6 +21,6 @@ export function pinEvidence(detail, key) {
     : null;
   return createHmac("sha256", key)
     .update("vibe-evidence-v1\0")
-    .update(JSON.stringify({ id, title, events, context, cohort, sources, releaseBaseline }, ordered))
+    .update(JSON.stringify({ id, title, events, context, cohort, sources, releaseBaseline, releaseTraffic, waterfall }, ordered))
     .digest("hex");
 }

@@ -4,6 +4,7 @@
     "release": "v2.9.0",
     "repository": "vibe-fictional/shop-checkout",
     "commit": "be8590e6fca8a5070bbbad1ab49bada47c2df3d5",
+    "codeowners": "* @example-maintainer\n/src/payments/ @example-org/payments",
     "locations": [
       {
         "route": "/checkout",

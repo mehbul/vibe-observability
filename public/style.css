@@ -960,3 +960,26 @@ footer {
 .lifecycle-panel form button {
   justify-self: start;
 }
+
+.environment-nav:not([hidden]) { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; }
+.environment-nav a {
+  display: inline-flex; align-items: center; min-height: 32px; padding: .15rem .55rem;
+  border: 1px solid #c1ccdc; border-radius: .45rem;
+  color: #24345c; text-decoration: none; font-size: .82rem;
+}
+.environment-nav a[aria-current="page"] { background: #e3ebff; border-color: #6b80b6; font-weight: 700; }
+/* Elapsed time is available as text at every viewport, not just via position. */
+.waterfall-rows { list-style: none; margin: .8rem 0; padding: 0; }
+.waterfall-rows > li { border-top: 1px solid #d4dce5; padding: .3rem 0; }
+.waterfall-rows summary { cursor: pointer; padding: .35rem .15rem; overflow-wrap: anywhere; }
+.waterfall-rows summary small, .waterfall-track { display: block; margin: .25rem 0; }
+.waterfall-rows summary small { color: #415268; }
+.waterfall-ref { display: inline-block; margin-right: .5rem; font: 600 .75rem monospace; color: #28467c; }
+.waterfall-track { width: 100%; height: .32rem; background: #e3eaf2; fill: #405e96; }
+.waterfall-rows details p, .waterfall-rows details ul { overflow-wrap: anywhere; }
+.alerts-feed { margin-block: 1rem; padding: .75rem; border: 1px solid #c8d3e2; border-radius: .5rem; }
+.alerts-feed summary { cursor: pointer; padding: .25rem; font-weight: 650; }
+.alerts-feed p { font-size: .85rem; }
+.alerts-feed small { display: block; overflow-wrap: anywhere; }
+.alert-item { border-block-start: 1px solid #c8d3e2; padding-block: .75rem; }
+.alert-item button { margin-block-start: .35rem; }

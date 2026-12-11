@@ -6,14 +6,14 @@
     <meta name="theme-color" content="#172941" />
     <title>Incident workspace · Vibe Observability</title>
     <link rel="icon" href="data:," />
-    <link rel="stylesheet" href="/style.css" />
-    <script type="module" src="/app.js"></script>
+    <link rel="stylesheet" href="./style.css" />
+    <script type="module" src="./app.js"></script>
   </head>
   <body>
     <a class="skip" href="#workspace">Skip to incidents</a>
     <header>
       <div class="bar">
-        <a class="brand" href="/" aria-label="Vibe Observability home"
+        <a class="brand" href="./" aria-label="Vibe Observability home"
           ><span class="mark" aria-hidden="true"
             ><i></i><i></i><i></i><i></i><i></i></span
           ><strong>Vibe</strong><span>Observability</span></a
@@ -31,6 +31,7 @@
             reviewed.
           </p>
         </div>
+        <nav class="environment-nav" aria-label="Environments" id="environments" hidden></nav>
         <button id="refresh" type="button">
           <span aria-hidden="true">↻</span> Refresh
         </button>
@@ -65,6 +66,10 @@
               Next
             </button>
           </div>
+          <details id="alerts-feed" class="alerts-feed" hidden>
+            <summary>Regression alerts</summary>
+            <div id="alerts-content"></div>
+          </details>
           <section class="pulse" aria-labelledby="activity-title">
             <div class="pulse-stat">
               <h2 id="activity-title">Failure activity</h2>

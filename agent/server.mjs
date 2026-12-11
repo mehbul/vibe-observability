@@ -16,7 +16,11 @@ import {
 const port = Number(process.env.VIBE_PORT ?? 3000);
 if (!Number.isInteger(port) || port < 1 || port > 65535)
   throw new Error("Invalid VIBE_PORT.");
-const base = "http://127.0.0.1:" + port + "/api/v1/incidents";
+const environment = process.env.VIBE_ENVIRONMENT ?? "production";
+if (!["production", "staging"].includes(environment))
+  throw new Error("VIBE_ENVIRONMENT must be production or staging.");
+const base = "http://127.0.0.1:" + port +
+  (environment === "staging" ? "/env/staging" : "") + "/api/v1/incidents";
 const token = process.env.VIBE_READ_TOKEN;
 const definitions = [
   {
@@ -141,6 +145,7 @@ server.setRequestHandler(CallToolRequestSchema, async ({ params }) => {
       const index = await read("?" + params);
       result = {
         demo: index.demo,
+        ...(index.environment ? { environment: index.environment } : {}),
         incidents: index.incidents,
         truncated: index.hasMore,
         nextCursor: index.nextCursor,
@@ -164,6 +169,9 @@ server.setRequestHandler(CallToolRequestSchema, async ({ params }) => {
         context = [],
         comparison,
         releaseBaseline,
+        environment: scope,
+        releaseTraffic,
+        waterfall,
         sources,
         evidenceVersion,
       } = await read("/" + args.id, expected);
@@ -175,11 +183,14 @@ server.setRequestHandler(CallToolRequestSchema, async ({ params }) => {
         id,
         title,
         ...(validEvidenceVersion(evidenceVersion) ? { evidenceVersion } : {}),
+        ...(scope ? { environment: scope } : {}),
         analysis: "deterministic",
         events,
         context,
         ...(comparison ? { comparison } : {}),
         ...(releaseBaseline ? { releaseBaseline } : {}),
+        ...(releaseTraffic ? { releaseTraffic } : {}),
+        ...(waterfall ? { waterfall } : {}),
         ...(sources === undefined ? {} : { sources }),
         ...investigate(events, context, args.question),
       };

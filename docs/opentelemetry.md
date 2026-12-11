@@ -12,6 +12,8 @@ npm run private:otel-sample
 
 The script sends one fictional HTTP 504, one HTTP 200 comparison, and a coded log on the failed request's trace. It uses the local ingest credential file and targets loopback. Refresh the inbox and open **HTTP request failed** to see S1 for the successful comparison and L1 for the log.
 
+To see an actual three-span cross-service trace, run `npm run private:otel-sample -- --distributed` and open the newest **HTTP request failed** incident. The [waterfall](trace-waterfall.md) reveals the checkout server → client → order server relationship and the coded log attached to the order span.
+
 ## Map an exporter
 
 Use a service and release already registered in your workspace. For both signals, send `service.name` and `service.version` as resource attributes. These projections preserve the following fields:
@@ -19,9 +21,10 @@ Use a service and release already registered in your workspace. For both signals
 | Signal | Supported inputs |
 | --- | --- |
 | Traces | Server spans (`kind: 2`) with hexadecimal trace and span IDs, start/end nanosecond timestamp strings, and the stable HTTP attributes `http.route`, `http.request.method`, and `http.response.status_code`. Use a registered route template and HTTP method. HTTP 2xx supplies a success sample. HTTP 4xx/5xx creates or updates a failure group. An optional `vibe.error.kind` selects a [registered failure class](telemetry.md), with `http_error` as the default. |
+| Timing spans | Internal, client, producer and consumer spans (kinds 1, 3, 4 and 5) with a registered service and release, hexadecimal IDs and bounded start/end times. Optional registered `vibe.stage`; never a free-form operation name. |
 | Logs | Hexadecimal trace ID, optional span ID, `timeUnixNano`, severity number 9–24, and the registered attributes `vibe.stage` and `vibe.log.code`. The code and normalized severity appear in the evidence timeline. |
 
-Span names, child spans, span events, URLs, headers, log bodies and other free-form attributes are outside the stored projection. Filter or remove them upstream when possible. Deployment markers use the SDK. OTLP binary protobuf, gzip, gRPC, metrics and profiles are outside this subset. [HTTP span conventions](https://opentelemetry.io/docs/specs/semconv/http/http-spans/)
+Span names, span events, URLs, headers, log bodies and other free-form attributes are outside the stored projection. Filter or remove them upstream when possible. Deployment markers use the SDK. OTLP binary protobuf, gzip, gRPC, metrics and profiles are outside this subset. [HTTP span conventions](https://opentelemetry.io/docs/specs/semconv/http/http-spans/)
 
 For an existing Collector, point its HTTP exporter to the workspace origin, use JSON encoding and disable compression. Keep the ingest token in the Collector environment. Send only the traces and logs pipelines to this exporter. Configure batching and selection upstream so encoded requests fit the limits. The example uses the Collector's current exporter name. [Collector exporter settings](https://raw.githubusercontent.com/open-telemetry/opentelemetry-collector/main/exporter/otlphttpexporter/README.md)
 

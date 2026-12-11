@@ -1,3 +1,4 @@
+import { parseOwners } from "./ownership.js";
 import { cases, methods, stages } from "./model.js";
 
 const repositoryPattern =
@@ -27,7 +28,7 @@ export function parseSourceMap(raw, catalog, fictional = false, limitBytes = 65_
   valid(Array.isArray(releases) && releases.length <= 128);
   const mapped = new Map();
   for (const entry of releases) {
-    shape(entry, ["service", "release", "repository", "commit"], ["locations"]);
+    shape(entry, ["service", "release", "repository", "commit"], ["locations","codeowners"]);
     const { service, release, repository, commit, locations = [] } = entry;
     const releaseKey = key(service, release);
     valid(
@@ -66,7 +67,7 @@ export function parseSourceMap(raw, catalog, fictional = false, limitBytes = 65_
         ...(line === undefined ? {} : { line }),
       });
     }
-    mapped.set(releaseKey, { repository, commit, spans });
+    mapped.set(releaseKey, { repository, commit, spans, ...(entry.codeowners !== undefined ? { owners: parseOwners(entry.codeowners) } : {}) });
   }
   return { mapped, fictional };
 }

@@ -22,6 +22,7 @@ const routes = new Map([
   ["/", ["index.html", "text/html"]],
   ["/app.js", ["app.js", "text/javascript"]],
   ["/investigation.js", ["investigation.js", "text/javascript"]],
+  ["/waterfall-view.js", ["waterfall-view.js", "text/javascript"]],
   ["/style.css", ["style.css", "text/css"]],
 ]);
 function settings(env) {

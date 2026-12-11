@@ -55,7 +55,7 @@ def main():
                                   "/api/v1/incidents", "/api/v1/incidents/" + ("a" * 24),
                                   "/api/v1/incidents/" + ("a" * 24) + "/bundle"):
                     assert api.get(protected, max_redirects=0).status == 401, protected
-                for intake in ("/api/v1/events", "/api/v1/signals", "/v1/traces", "/v1/logs"):
+                for intake in ("/api/v1/events", "/api/v1/signals", "/api/v1/release-traffic", "/v1/traces", "/v1/logs"):
                     assert api.post(intake, data={}).status == 401, intake
                 path="/api/v1/events"
                 event = {"eventId":str(uuid.uuid4()), "traceId":uuid.uuid4().hex,
@@ -65,7 +65,7 @@ def main():
                          "spans":[{"stage":"upstream","durationMs":2000,"outcome":"error"}]}
                 auth={"Authorization":"Bearer "+write}
                 assert api.post(path,data=event,headers={"Authorization":"Bearer "+read}).status == 401
-                deployed = (datetime.fromisoformat(event["occurredAt"]) - timedelta(minutes=1))
+                deployed = (datetime.fromisoformat(event["occurredAt"]) - timedelta(minutes=7))
                 marker = {"type": "deployment", "eventId": str(uuid.uuid4()),
                           "service": event["service"], "release": event["release"], "previousRelease": "v2.8.1",
                           "occurredAt": deployed.isoformat(timespec="milliseconds").replace("+00:00","Z")}
@@ -90,6 +90,19 @@ def main():
                 assert api.get(detail_path, headers=pinned).ok
                 assert api.get(detail_path, headers={**reader, "Vibe-Evidence-Version": "bad"}).status == 400
                 assert api.get(detail_path, headers={**auth, "Vibe-Evidence-Version": "bad"}).status == 401
+                assert initial["releaseTraffic"]["before"]["coverage"] == "missing"
+                floor = deployed.replace(second=0, microsecond=0)
+                ceil = floor if deployed == floor else floor + timedelta(minutes=1)
+                for index in range(5):
+                    for version, start, errors in (("v2.8.1", floor - timedelta(minutes=5-index), 1),
+                                                   (event["release"], ceil + timedelta(minutes=index), 10)):
+                        counter = {k:event[k] for k in ("service", "method", "route")}
+                        counter.update(release=version, minuteStart=start.isoformat(timespec="milliseconds").replace("+00:00","Z"),
+                                       coverage="complete", totalRequests=100, serverErrors=errors)
+                        assert api.post("/api/v1/release-traffic",data=counter,headers=auth).status == 201
+                assert api.post("/api/v1/release-traffic",data=counter,headers=auth).json()["duplicate"]
+                assert api.post("/api/v1/release-traffic",data={**counter,"serverErrors":0},headers=auth).status == 409
+                assert api.get(detail_path, headers=pinned).status == 409
                 for i, ms in enumerate((100, 150, 200), 1):
                     before = (deployed - timedelta(seconds=i)).isoformat(timespec="milliseconds").replace("+00:00", "Z")
                     baseline_sample = {**success, "eventId": str(uuid.uuid4()), "durationMs": ms,
@@ -116,6 +129,9 @@ def main():
                 bundle = api.get(detail_path + "/bundle", headers=reader).text()
                 for private in ("sources", "evidenceVersion", "shop-checkout", "gateway-client", "releaseDiff", "51b1c5b4", "releaseBaseline"):
                     assert private not in bundle
+                assert snapshot["releaseTraffic"]["before"]["errorRate"] == 0.01
+                assert snapshot["releaseTraffic"]["after"]["errorRate"] == 0.1
+                assert snapshot["releaseTraffic"]["before"]["requests"] == 500
                 assert snapshot["comparison"]["medianMs"] == {"failed": 2150, "healthy": 300}
                 assert snapshot["releaseBaseline"]["medianMs"] == {"before": 150, "after": 300}
                 scoped = api.get("/api/v1/incidents?q=checkout&limit=1",headers=reader)
@@ -133,6 +149,9 @@ def main():
                 expect(cohort.get_by_text("S3 ·", exact=False)).to_contain_text("350 ms")
                 page.get_by_role("link",name="Show evidence E1",exact=True).first.click()
                 expect(page.locator("#evidence-E1 ul")).to_contain_text("2000 ms")
+                traffic_card = page.get_by_role("region",name="Release traffic and error rate")
+                expect(traffic_card).to_contain_text("500 requests · 5 HTTP 5xx · 1% error rate")
+                expect(traffic_card).to_contain_text("500 requests · 50 HTTP 5xx · 10% error rate")
                 baseline_card = page.get_by_role("region", name="Before and after deployment")
                 expect(baseline_card).to_contain_text("Median 150 ms")
                 expect(baseline_card).to_contain_text("Median 300 ms")
@@ -233,3 +252,8 @@ def local_worker(tmp, wrangler, config, env, variables, read, write):
 
 if __name__ == "__main__":
     main()
+    if os.environ.get("VIBE_D1_LOAD") != "1":
+        from worker_environments import main as check_scopes
+        check_scopes()
+        from regression_alert_browser import check as check_alerts
+        check_alerts()

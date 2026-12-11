@@ -1,3 +1,5 @@
+import { releaseTrafficStatement, describeReleaseTraffic, trafficPruneStatement } from "./release-traffic.js";
+import { buildWaterfall, waterfallStatements } from "./waterfall.js";
 import { releaseBaseline, releaseBaselineStatement } from "./release-baseline.js";
 import { contextStatements, correlate } from "./signals.js";
 import { lifecycleRead, describeLifecycle } from "./lifecycle.js";
@@ -11,13 +13,14 @@ import {
   investigate,
   normalize,
 } from "./model.js";
-export function ingestPlan(value, options, now) {
+export function ingestPlan(value, options, now, graph = null) {
   const r = normalize(value, options.catalog, now, options.days);
-  const digest = hash(JSON.stringify(r));
+  const legacy = hash(JSON.stringify(r));
+  const digest = graph ? hash(JSON.stringify([legacy, graph])) : legacy;
   const statements = [
     [
-      `INSERT INTO events(id,incident,trace,service,route,method,kind,release,status,duration,spans,occurred,received,digest)
-      SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?
+      `INSERT INTO events(id,incident,trace,service,route,method,kind,release,status,duration,spans,occurred,received,digest,span_key,parent_key,start_us,end_us)
+      SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?
       WHERE (SELECT used FROM storage_meter WHERE id=1) < ?
         AND COALESCE((SELECT used FROM intake_budget WHERE bucket=?),0) < ?
       ON CONFLICT(id) DO NOTHING RETURNING id`,
@@ -35,7 +38,7 @@ export function ingestPlan(value, options, now) {
         r.spans,
         r.occurred,
         now,
-        digest,
+        digest, graph?.span ?? null, graph?.parent ?? null, graph?.start ?? null, graph?.end ?? null,
         options.capacity,
         Math.floor(now / day),
         options.daily,
@@ -46,7 +49,7 @@ export function ingestPlan(value, options, now) {
   function result([inserted, existing]) {
     if (!existing.length)
       throw new InputError("Workspace intake quota reached.", 429);
-    if (existing[0].digest !== digest)
+    if (existing[0].digest !== digest && !(graph && existing[0].digest === legacy))
       throw new InputError(
         "Event ID already used with different content.",
         409,
@@ -68,6 +71,8 @@ export function detailPlan(id, options, now) {
     ...cohortStatements(id, after),
     ...lifecycleRead(id, after, now),
     releaseBaselineStatement(id, after),
+    releaseTrafficStatement(id, after, now),
+    ...waterfallStatements(id, after),
   ];
   function result([
     rows,
@@ -78,6 +83,8 @@ export function detailPlan(id, options, now) {
     history,
     markers,
     releaseRows,
+    trafficRows,
+    ...waterfallRows
   ]) {
     if (!rows.length)
       throw new InputError("Incident unavailable or expired.", 404);
@@ -89,8 +96,12 @@ export function detailPlan(id, options, now) {
     }));
     const context = correlate(logs, deployments, successes, events[0]);
     const baseline = releaseBaseline(releaseRows, context, events[0]);
+    const traffic = describeReleaseTraffic(trafficRows);
+    const waterfall = buildWaterfall(...waterfallRows);
     return {
       id,
+      ...(traffic ? { releaseTraffic: traffic } : {}),
+      ...(waterfall ? { waterfall } : {}),
       ...(baseline ? { releaseBaseline: baseline } : {}),
       title: cases[events[0].kind],
       events,
@@ -116,6 +127,8 @@ export function pruneStatements(options, now, limit) {
       "DELETE FROM incident_activity WHERE seq IN (SELECT seq FROM incident_activity WHERE changed<=? ORDER BY changed LIMIT ?)",
       [now - options.days * day, limit],
     ],
+    trafficPruneStatement(options, now, limit),
+    ["DELETE FROM trace_segments WHERE id IN (SELECT id FROM trace_segments WHERE occurred<=? ORDER BY occurred LIMIT ?)", [now - options.days * day, limit]],
     ["DELETE FROM intake_budget WHERE bucket < ?", [Math.floor(now / day)]],
   ];
 }

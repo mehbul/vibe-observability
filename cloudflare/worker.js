@@ -1,8 +1,14 @@
+import { editIssue, githubTriage } from "../src/ownership.js";
 import { isOtlp, otlpPlan, otlpError } from "../src/otel.js";
 import { parseSourceMap, sourceConnections } from "../src/source-map-core.js";
 import { pinEvidence, validEvidenceVersion } from "../src/evidence-pin.js";
+import { trafficPlan } from "../src/release-traffic.js";
 import { signalPlan } from "../src/signals.js";
+import { refreshRegressionAlerts, alertFeedPlan } from "../src/regression-alerts.js";
 import { transitionPlan } from "../src/lifecycle.js";
+import {
+  assertScopeTokens, environmentChallenge, routeScope, scopedMetadata,
+} from "../src/environments.js";
 import catalog from "../fixtures/catalog.json";
 import { InputError, makeBundle, requireInput } from "../src/model.js";
 import {
@@ -31,6 +37,35 @@ function workspaceOptions(env) {
   return { ...bounds, daily: Number(value) };
 }
 
+function workerScopes(env) {
+  const stage = {
+    DB: env.STAGING_DB,
+    ASSETS: env.ASSETS,
+    VIBE_READ_TOKEN: env.VIBE_STAGING_READ_TOKEN,
+    VIBE_INGEST_TOKEN: env.VIBE_STAGING_INGEST_TOKEN,
+    VIBE_OPERATOR_TOKEN: env.VIBE_STAGING_OPERATOR_TOKEN,
+    VIBE_DAILY_LIMIT: env.VIBE_STAGING_DAILY_LIMIT,
+    VIBE_SOURCE_MAP_JSON: env.VIBE_STAGING_SOURCE_MAP_JSON,
+  };
+  const enabled = Object.entries(stage).some(([key, value]) =>
+    key !== "ASSETS" && value !== undefined);
+  credentials(env.VIBE_READ_TOKEN, env.VIBE_INGEST_TOKEN, env.VIBE_OPERATOR_TOKEN);
+  if (!enabled) return null;
+  if (!stage.DB || !env.DB || stage.DB === env.DB)
+    throw new Error("Scoped environments require separate D1 bindings.");
+  credentials(stage.VIBE_READ_TOKEN, stage.VIBE_INGEST_TOKEN, stage.VIBE_OPERATOR_TOKEN);
+  assertScopeTokens(env.VIBE_READ_TOKEN, env.VIBE_INGEST_TOKEN, env.VIBE_OPERATOR_TOKEN,
+    stage.VIBE_READ_TOKEN, stage.VIBE_INGEST_TOKEN, stage.VIBE_OPERATOR_TOKEN);
+  return stage;
+}
+
+async function verifyDbScope(db, environment) {
+  if (!environment) return;
+  const row = await db.prepare("SELECT name FROM workspace_scope WHERE singleton=1").first();
+  if (row?.name !== environment)
+    throw new Error("D1 workspace scope is missing or does not match its binding.");
+}
+
 let cachedSource;
 function workerSourceMap(raw) {
   if (raw === undefined) return null;
@@ -44,6 +79,7 @@ const staticFiles = new Set([
   "/style.css",
   "/app.js",
   "/investigation.js",
+  "/waterfall-view.js",
 ]);
 const json = (data, status = 200, extra = {}) =>
   Response.json(data, { status, headers: { ...securityHeaders, ...extra } });
@@ -90,21 +126,21 @@ async function parseEvent(req) {
 export default {
   async fetch(req, env) {
     const url = new URL(req.url);
-    const otlp = isOtlp(url.pathname);
+    let otlp = false;
     try {
-      credentials(
-        env.VIBE_READ_TOKEN,
-        env.VIBE_INGEST_TOKEN,
-        env.VIBE_OPERATOR_TOKEN,
-      );
-      if (url.search && url.pathname !== "/api/v1/incidents")
+      const stage = workerScopes(env);
+      const scope = routeScope(url.pathname, Boolean(stage));
+      if (!scope) throw new InputError("Resource unavailable.", 404);
+      const { path, environment } = scope;
+      otlp = isOtlp(path);
+      if (url.search && path !== "/api/v1/incidents")
         throw new InputError("Resource unavailable.", 404);
+      if (environment === "staging") env = stage;
       const options = workspaceOptions(env);
-      const path = url.pathname,
-        auth = req.headers.get("authorization") ?? "";
+      const auth = req.headers.get("authorization") ?? "";
       if (
         req.method === "POST" &&
-        (otlp || ["/api/v1/events", "/api/v1/signals"].includes(path))
+        (otlp || ["/api/v1/events", "/api/v1/signals", "/api/v1/release-traffic"].includes(path))
       ) {
         requireInput(
           !req.headers.has("origin"),
@@ -112,6 +148,7 @@ export default {
           403,
         );
         writer(auth, env.VIBE_INGEST_TOKEN);
+        await verifyDbScope(env.DB, environment);
         const value = await parseEvent(req);
         if (otlp)
           return json(
@@ -119,7 +156,7 @@ export default {
           );
         const result = await run(
           env.DB,
-          (path === "/api/v1/signals" ? signalPlan : ingestPlan)(
+          (path === "/api/v1/release-traffic" ? trafficPlan : path === "/api/v1/signals" ? signalPlan : ingestPlan)(
             value,
             options,
             Date.now(),
@@ -129,7 +166,7 @@ export default {
       }
       const action =
         req.method === "POST" &&
-        /^\/api\/v1\/incidents\/([a-f0-9]{24})\/status$/.exec(path);
+        /^\/api\/v1\/incidents\/([a-f0-9]{24})\/(status|issue)$/.exec(path);
       if (action) {
         operatorAccess(
           auth,
@@ -139,6 +176,11 @@ export default {
           url.host,
           req.headers.get("sec-fetch-site"),
         );
+        await verifyDbScope(env.DB, environment);
+        if (action[2] === "issue") return json(await editIssue(
+          action[1], await parseEvent(req), workerSourceMap(env.VIBE_SOURCE_MAP_JSON),
+          options, Date.now(), plan => run(env.DB, plan)
+        ));
         return json(
           await run(
             env.DB,
@@ -155,8 +197,10 @@ export default {
         throw new InputError("Method unavailable.", 405);
       if (!reader(auth, env.VIBE_READ_TOKEN))
         return json({ error: "Reader credential required." }, 401, {
-          "WWW-Authenticate": challenge,
+          "WWW-Authenticate": environmentChallenge(environment, challenge),
         });
+      await verifyDbScope(env.DB, environment);
+      if (path === "/api/v1/alerts") return json(await run(env.DB, alertFeedPlan(options, Date.now())));
       if (staticFiles.has(path)) {
         // Static assets never need the authorization header.
         const asset = await env.ASSETS.fetch(new Request(url.origin + path));
@@ -168,6 +212,8 @@ export default {
       if (path === "/api/v1/incidents")
         return json({
           demo: false,
+          ...scopedMetadata(environment),
+          alertFeedAvailable: true,
           ...(await run(
             env.DB,
             overviewPlan(options, Date.now(), url.searchParams),
@@ -186,7 +232,8 @@ export default {
         return json(bundle, 200, {
           "Content-Disposition": 'attachment; filename="vibe-fixture.json"',
         });
-      const snapshot = { ...detail, ...sourceConnections(detail, workerSourceMap(env.VIBE_SOURCE_MAP_JSON)) };
+      const sourceMap = workerSourceMap(env.VIBE_SOURCE_MAP_JSON);
+      const snapshot = { ...detail, ...sourceConnections(detail, sourceMap) };
       const version = pinEvidence(snapshot, env.VIBE_READ_TOKEN);
       const expected = req.headers.get("vibe-evidence-version");
       if (expected !== null) {
@@ -195,6 +242,8 @@ export default {
       }
       return json({
         ...snapshot,
+        ...(environment ? { environment } : {}),
+        ...await githubTriage(detail, sourceMap, snapshot.sources, plan => run(env.DB, plan)),
         evidenceVersion: version,
         ...(env.VIBE_OPERATOR_TOKEN ? { operatorActions: true } : {}),
         bundle,
@@ -223,9 +272,13 @@ export default {
     }
   },
   async scheduled(_controller, env) {
-    const statements = pruneStatements(bounds, Date.now(), 500);
-    await env.DB.batch(
-      statements.map(([sql, args]) => env.DB.prepare(sql).bind(...args)),
-    );
+    const stage = workerScopes(env);
+    const scopes = stage ? [[env.DB, "production"], [stage.DB, "staging"]] : [[env.DB, null]];
+    await Promise.all(scopes.map(async ([db, environment]) => {
+      await verifyDbScope(db, environment);
+      const statements = pruneStatements(bounds, Date.now(), 500);
+      await db.batch(statements.map(([sql, args]) => db.prepare(sql).bind(...args)));
+      await refreshRegressionAlerts((plan) => run(db, plan), bounds, Date.now());
+    }));
   },
 };

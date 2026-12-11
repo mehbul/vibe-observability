@@ -14,6 +14,11 @@ export const migrations = [
   "004-signals.sql",
   "005-cohort.sql",
   "006-lifecycle.sql",
+  "007-environment.sql",
+  "008-waterfall.sql",
+  "009-release-traffic.sql",
+  "010-ownership.sql",
+  "011-regression-alerts.sql",
 ];
 
 export class Store {
@@ -21,6 +26,7 @@ export class Store {
     path,
     {
       catalog,
+      environment,
       days = 7,
       daily = 10000,
       capacity = 30000,
@@ -45,6 +51,13 @@ export class Store {
             ),
           );
           this.db.exec("PRAGMA user_version=" + ++version);
+        }
+        if (environment) {
+          const scope = this.db.prepare("SELECT name FROM workspace_scope WHERE singleton=1").get();
+          if (scope && scope.name !== environment)
+            throw new Error("SQLite workspace scope does not match the configured environment.");
+          if (!scope)
+            this.db.prepare("INSERT INTO workspace_scope VALUES (1, ?)").run(environment);
         }
       }, true);
       this.prune();

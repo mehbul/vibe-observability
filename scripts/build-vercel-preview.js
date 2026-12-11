@@ -33,6 +33,7 @@ try {
     "index.html",
     "style.css",
     "investigation.js",
+    "waterfall-view.js",
   ]) {
     copy("public/" + name, "assets/" + name);
   }

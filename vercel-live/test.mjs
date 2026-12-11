@@ -96,6 +96,7 @@ test("packaged function exposes no static files or credentials and denies every 
       "investigation.js",
       "sources.json",
       "style.css",
+      "waterfall-view.js",
     ],
   );
   const { default: handler } = await import(
@@ -116,6 +117,7 @@ test("packaged function exposes no static files or credentials and denies every 
   for (const path of [
     "/",
     "/app.js",
+    "/waterfall-view.js",
     "/private/catalog.json",
     "/workstation?__vibe_path=api/v1/incidents",
   ])

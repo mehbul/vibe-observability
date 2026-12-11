@@ -4,7 +4,7 @@
 
 Vibe Observability is an open-source observability and debugging platform for people shipping software with Claude Code, Codex, Cursor, Google Antigravity, and similar tools. It helps a developer go from “something broke” to a useful explanation, a reproducible path, and a safe fix without having to become an observability specialist first.
 
-**First release candidate.** A working single-workspace incident inbox with structured failures, trace evidence, a read-only coding-agent interface and offline fixture replay.
+**First release candidate.** A working incident inbox with optional isolated production and staging with structured failures, trace evidence, a read-only coding-agent interface and offline fixture replay.
 
 ## Try the demo
 
@@ -28,9 +28,10 @@ The demo requires no account, dependency install or inference key. For an alread
 
 ## Run it with your own app
 
-Use the Node SDK to capture a failed request and its child spans. One private workspace uses an ingest credential for writers and a separate credential for readers. The Node service stores data in local SQLite. The hosted target runs the same workflow on Cloudflare Workers and D1. Both use the same grouping, quota and evidence rules. The local emulator and self-hosted entry points are covered by the verification suite.
+Use the Node SDK to capture a failed request and its child spans. Each private workspace uses an ingest credential for writers and a separate credential for readers. The Node service stores data in local SQLite. The hosted target runs the same workflow on Cloudflare Workers and D1. Both use the same grouping, quota and evidence rules. The local emulator and self-hosted entry points are covered by the verification suite.
 
 - [First private workspace](docs/setup.md)
+- [Separate production and staging environments](docs/environments.md)
 - [Record your first checkout incident](docs/first-incident.md)
 - [Hosted option, free-tier tradeoffs and deployment checklist](docs/operations.md)
 - [SDK, HTTP API, export format and read-only MCP tools](docs/telemetry.md)
@@ -38,11 +39,14 @@ Use the Node SDK to capture a failed request and its child spans. One private wo
 - [Configure incident source connections and run the fictional benchmarks](docs/source-connections.md)
 - [Compare healthy and failing request samples](docs/request-cohorts.md)
 - [Resolve and reopen incidents with a separate operator credential](docs/incident-lifecycle.md)
-- [OpenTelemetry HTTP JSON intake](docs/opentelemetry.md)
+- [OpenTelemetry HTTP JSON intake](docs/opentelemetry.md) and [cross-service trace waterfall](docs/trace-waterfall.md)
+- [Commit-specific code ownership and GitHub issue links](docs/github-triage.md)
+- [In-app regression alerts](docs/regression-alerts.md)
 - [Pinned Codex skill bootstrap and review](docs/skills.md)
 - [Resume checkpoint and test commands](docs/checkpoint.md)
 - [Market and industry release gates](docs/market-release-gates.md)
 - [Customer evidence, competitor comparison, and local roadmap](docs/market-research-2026-12.md)
+- [Instrumented release traffic and HTTP 5xx rates](docs/release-traffic.md)
 - [Verify a reviewed fix case on localhost](docs/local-fix-verification.md)
 
 ## The problem

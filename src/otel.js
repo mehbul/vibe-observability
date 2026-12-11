@@ -7,8 +7,11 @@ import {
   methods,
   requireInput,
   stages,
+  hash,
+  traceKey,
 } from "./model.js";
 import { ingestPlan } from "./queries.js";
+import { segmentPlan } from "./waterfall.js";
 import { signalPlan } from "./signals.js";
 
 const schema = {
@@ -97,6 +100,26 @@ function ids(record, spanRequired) {
     spanId: record.spanId?.toLowerCase(),
   };
 }
+// Real IDs never leave the projection. Parent and log joins use a
+// domain-separated, trace-scoped digest; presentation refs are ephemeral.
+function traceGraph(record, traceId, spanId, start, end) {
+  const keyOf = (id) =>
+    hash("vibe-span-v1:" + traceId + ":" + id.toLowerCase());
+  const parent = record.parentSpanId;
+  requireInput(
+    parent === undefined ||
+      parent === "" ||
+      (typeof parent === "string" && /^[a-f0-9]{16}$/i.test(parent)),
+    "Invalid parent span ID.",
+  );
+  return {
+    trace: traceKey(traceId),
+    span: spanId ? keyOf(spanId) : null,
+    parent: parent && !/^0+$/.test(parent) ? keyOf(parent) : null,
+    start: start === undefined ? null : Number(start / 1000n),
+    end: end === undefined ? null : Number(end / 1000n),
+  };
+}
 function projectOtelLog(resource, record, catalog) {
   const { service, release } = resourceFields(resource, catalog);
   const { traceId, spanId } = ids(record, false);
@@ -114,37 +137,65 @@ function projectOtelLog(resource, record, catalog) {
   );
   const severity = n < 13 ? "info" : n < 17 ? "warn" : "error";
   return {
-    type: "log",
-    eventId: key([
-      "log",
+    graph: traceGraph({}, traceId, spanId),
+    item: {
+      type: "log",
+      eventId: key([
+        "log",
+        service,
+        release,
+        traceId,
+        spanId,
+        ns.toString(),
+        stage,
+        severity,
+        code,
+      ]),
+      occurredAt: new Date(Number(ns / 1000000n)).toISOString(),
       service,
       release,
       traceId,
-      spanId,
-      ns.toString(),
       stage,
       severity,
       code,
-    ]),
-    occurredAt: new Date(Number(ns / 1000000n)).toISOString(),
-    service,
-    release,
-    traceId,
-    stage,
-    severity,
-    code,
+    },
   };
 }
 function projectOtelSpan(resource, record, catalog) {
   const { service, release } = resourceFields(resource, catalog);
   const { traceId, spanId } = ids(record, true);
-  requireInput(record.kind === 2, "Only HTTP server spans are projected.");
+
   const start = timestamp(record.startTimeUnixNano);
   const end = timestamp(record.endTimeUnixNano);
   requireInput(
     end >= start && end - start <= 600000000000n,
     "Invalid span duration.",
   );
+  const graph = traceGraph(record, traceId, spanId, start, end);
+  const occurredAt = new Date(Number(end / 1000000n)).toISOString();
+  if (record.kind !== 2) {
+    requireInput(Number.isInteger(record.kind), "Unsupported span kind.");
+    const role = { 1: "internal", 3: "client", 4: "producer", 5: "consumer" }[
+      record.kind
+    ];
+    requireInput(
+      Number.isInteger(record.kind) && role,
+      "Unsupported span kind.",
+    );
+    const stage = attribute(record.attributes ?? [], "vibe.stage");
+    return {
+      graph,
+      item: {
+        type: "timing",
+        eventId: key(["timing", service, traceId, spanId]),
+        service,
+        release,
+        occurredAt,
+        role,
+        stage: stages.includes(stage) ? stage : null,
+      },
+    };
+  }
   const route = attribute(record.attributes, "http.route");
   const method = attribute(record.attributes, "http.request.method");
   const rawStatus = attribute(record.attributes, "http.response.status_code");
@@ -163,14 +214,17 @@ function projectOtelSpan(resource, record, catalog) {
     route,
     method,
     status,
-    occurredAt: new Date(Number(end / 1000000n)).toISOString(),
+    occurredAt,
     durationMs: Number((end - start) / 1000000n),
   };
   if (status >= 200 && status <= 299)
     return {
-      ...common,
-      type: "success",
-      eventId: key(["success", service, traceId, spanId]),
+      graph,
+      item: {
+        ...common,
+        type: "success",
+        eventId: key(["success", service, traceId, spanId]),
+      },
     };
   requireInput(
     status >= 400 &&
@@ -180,11 +234,14 @@ function projectOtelSpan(resource, record, catalog) {
     "Expected an HTTP 2xx or classified 4xx/5xx.",
   );
   return {
-    ...common,
-    eventId: key(["failure", service, traceId, spanId]),
-    traceId,
-    kind,
-    spans: [],
+    graph,
+    item: {
+      ...common,
+      eventId: key(["failure", service, traceId, spanId]),
+      traceId,
+      kind,
+      spans: [],
+    },
   };
 }
 
@@ -211,11 +268,17 @@ export function otlpPlan(path, body, options, now) {
           413,
         );
         try {
-          const item =
+          const { item, graph } =
             path === "/v1/traces"
               ? projectOtelSpan(resource.resource, record, options.catalog)
               : projectOtelLog(resource.resource, record, options.catalog);
-          plans.push((item.type ? signalPlan : ingestPlan)(item, options, now));
+          const plan =
+            item.type === "timing"
+              ? segmentPlan
+              : item.type
+                ? signalPlan
+                : ingestPlan;
+          plans.push(plan(item, options, now, graph));
         } catch (error) {
           if (!(error instanceof InputError)) throw error;
           rejected++;
