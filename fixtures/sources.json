@@ -20,5 +20,11 @@
     "release": "v2.9.0",
     "repository": "vibe-fictional/shop-search",
     "commit": "a68c51eb23b8081a2373ea068d78c9f70a930048"
+  },
+  {
+    "service": "checkout-api",
+    "release": "v2.8.1",
+    "repository": "vibe-fictional/shop-checkout",
+    "commit": "51b1c5b4c3a2d1e9f0046ec612ff541020c40ee0"
   }
 ]

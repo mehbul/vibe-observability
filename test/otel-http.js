@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { example } from "../scripts/otel-sample.js";
 
-export async function verifyOtlp({ url, read, write }, quota = false) {
+export async function verifyOtlp({ url, read, write, deployment }, quota = false) {
   const { traces, logs, traceId, spanId } = example();
   const spans = traces.resourceSpans[0].scopeSpans[0].spans;
   const logRecords = logs.resourceLogs[0].scopeLogs[0].logRecords;
@@ -97,11 +97,12 @@ export async function verifyOtlp({ url, read, write }, quota = false) {
   const detail = await get("/" + index.incidents[0].id);
   assert.deepEqual(
     detail.context.map((c) => c.ref),
-    ["L1", "S1"],
+    deployment ? ["L1", "D1", "S1"] : ["L1", "S1"],
   );
   assert.equal(detail.events[0].status, 504);
   assert.equal(detail.context[0].code, "deadline_exceeded");
-  assert.equal(detail.context[1].duration, 250);
+  if (deployment) assert.equal(detail.context[1].previousRelease, deployment);
+  assert.equal(detail.context.at(-1).duration, 250);
   assert(detail.observations.some((o) => o.refs.includes("L1")));
   assert(detail.observations.some((o) => o.refs.includes("S1")));
   for (const excluded of [discarded, traceId, spanId])
@@ -121,6 +122,7 @@ if (process.env.VIBE_OTLP_FIXTURE_ORIGIN) {
     url,
     read: process.env.VIBE_READ_TOKEN,
     write: process.env.VIBE_INGEST_TOKEN,
+    deployment: process.env.VIBE_OTLP_FIXTURE_PREVIOUS_RELEASE,
   });
   console.log(
     "Local Worker: OTLP JSON authorization, projection, retry, bounds and cited context passed.",

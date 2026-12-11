@@ -143,6 +143,19 @@ function sourceEvidence(source) {
     block.append(link);
   } else block.append(el("code", target));
   block.append(el("p", `${source.repository} · ${source.commit}`));
+  if (source.releaseDiff) {
+    const diff = source.releaseDiff;
+    const label = `Compare deployed revisions: ${diff.previousRelease} → ${diff.release}`;
+    if (diff.href) {
+      const link = el("a", label);
+      link.href = diff.href;
+      link.rel = "noreferrer";
+      block.append(link);
+    } else {
+      block.append(el("p", label + " (fictional)"));
+    }
+    block.append(el("p", "Shows what changed between mapped revisions, not what caused the incident."));
+  }
   return block;
 }
 
@@ -296,6 +309,14 @@ function agentBrief(d, answer) {
     );
     for (const [row, refs] of connections)
       lines.push(`${row} [${refs.join(", ")}]`);
+    for (const source of d.sources) {
+      const diff = source.releaseDiff;
+      if (!diff) continue;
+      lines.push(
+        `Deployment diff [${source.ref}] ${diff.previousRelease} → ${diff.release} · ${diff.previousCommit} → ${source.commit}` +
+          (diff.href ? ` | ${diff.href}` : " (fictional)"),
+      );
+    }
   }
   return lines.join("\n");
 }

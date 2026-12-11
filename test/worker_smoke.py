@@ -3,6 +3,7 @@ from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 import json
 import os
+import re
 from pathlib import Path
 import secrets
 import shutil
@@ -64,6 +65,11 @@ def main():
                          "spans":[{"stage":"upstream","durationMs":2000,"outcome":"error"}]}
                 auth={"Authorization":"Bearer "+write}
                 assert api.post(path,data=event,headers={"Authorization":"Bearer "+read}).status == 401
+                deployed = (datetime.fromisoformat(event["occurredAt"]) - timedelta(minutes=1))
+                marker = {"type": "deployment", "eventId": str(uuid.uuid4()),
+                          "service": event["service"], "release": event["release"], "previousRelease": "v2.8.1",
+                          "occurredAt": deployed.isoformat(timespec="milliseconds").replace("+00:00","Z")}
+                assert api.post("/api/v1/signals", data=marker, headers=auth).status == 201
                 first=api.post(path,data=event,headers=auth)
                 assert first.status == 201, (first.status, first.text())
                 assert api.post(path,data=event,headers=auth).json()["duplicate"]
@@ -95,9 +101,14 @@ def main():
                 snapshot = api.get(detail_path, headers=reader).json()
                 conflict = api.get(detail_path, headers=pinned)
                 assert conflict.status == 409 and conflict.json() == {"state": "evidence_changed"}
-                assert snapshot["context"][0]["ref"] == "S1"
+                assert any(row["ref"] == "S1" for row in snapshot["context"])
+                deployment = next(row for row in snapshot["sources"] if row["ref"] == "D1")
+                diff_url = deployment["releaseDiff"]["href"]
+                assert diff_url == ("https://github.com/vibe-fictional/shop-checkout/compare/"
+                                    "51b1c5b4c3a2d1e9f0046ec612ff541020c40ee0.."
+                                    "be8590e6fca8a5070bbbad1ab49bada47c2df3d5")
                 bundle = api.get(detail_path + "/bundle", headers=reader).text()
-                for private in ("sources", "evidenceVersion", "shop-checkout", "gateway-client"):
+                for private in ("sources", "evidenceVersion", "shop-checkout", "gateway-client", "releaseDiff", "51b1c5b4"):
                     assert private not in bundle
                 assert snapshot["comparison"]["medianMs"] == {"failed": 2150, "healthy": 300}
                 scoped = api.get("/api/v1/incidents?q=checkout&limit=1",headers=reader)
@@ -115,6 +126,12 @@ def main():
                 expect(cohort.get_by_text("S3 ·", exact=False)).to_contain_text("350 ms")
                 page.get_by_role("link",name="Show evidence E1",exact=True).first.click()
                 expect(page.locator("#evidence-E1 ul")).to_contain_text("2000 ms")
+                page.locator("#evidence-D1 summary").click()
+                expect(page.get_by_role("link",name="Compare deployed revisions: v2.8.1 → v2.9.0")).to_have_attribute("href", diff_url)
+                page.get_by_role("button",name="Preview agent brief").click()
+                expect(page.get_by_role("textbox",name="Agent brief preview")).to_have_value(
+                    re.compile(r"Deployment diff \[D1\]"))
+                page.keyboard.press("Escape")
                 with page.expect_download() as download:
                     page.get_by_role("button",name="Export redacted bundle").click()
                 exported=Path(tmp,"fixture.json")
@@ -151,7 +168,8 @@ def main():
                 assert api.get("/api/v1/incidents",headers=auth).json()["incidents"][0]["count"] == 4
                 api.dispose()
             subprocess.run(["node","test/otel-http.js"],check=True,env={
-                **env,"VIBE_OTLP_FIXTURE_ORIGIN":url,"VIBE_READ_TOKEN":new_read,"VIBE_INGEST_TOKEN":new_write})
+                **env,"VIBE_OTLP_FIXTURE_ORIGIN":url,"VIBE_READ_TOKEN":new_read,"VIBE_INGEST_TOKEN":new_write,
+                    "VIBE_OTLP_FIXTURE_PREVIOUS_RELEASE":"v2.8.1"})
             with sync_playwright() as p:
                 api = p.request.new_context(base_url=url)
                 prior = api.get(detail_path,headers=auth).json()["evidenceVersion"]

@@ -97,6 +97,21 @@ export function sourceConnections(detail, sourceMap) {
         .filter(Boolean);
       const location = candidates.length === 1 ? candidates[0] : null;
       const base = "https://github.com/" + repository;
+      const prior =
+        item.type === "deployment"
+          ? mapped.get(key(item.service, item.previousRelease))
+          : null;
+      const releaseDiff =
+        prior &&
+        prior.repository.toLowerCase() === repository.toLowerCase() &&
+        prior.commit !== commit
+          ? {
+              previousRelease: item.previousRelease,
+              release: item.release,
+              previousCommit: prior.commit,
+              ...(fictional ? {} : { href: `${base}/compare/${prior.commit}..${commit}` }),
+            }
+          : null;
       const href = location
         ? `${base}/blob/${commit}/${location.path}${location.line ? `#L${location.line}` : ""}`
         : `${base}/commit/${commit}`;
@@ -106,6 +121,7 @@ export function sourceConnections(detail, sourceMap) {
         repository,
         commit,
         ...(location ? { location } : {}),
+        ...(releaseDiff ? { releaseDiff } : {}),
         ...(fictional ? { fictional: true } : { href }),
       };
     }),

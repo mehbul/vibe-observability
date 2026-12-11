@@ -5,6 +5,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { config, makeServer } from "../src/server.js";
+import { parseSourceMap, sourceConnections } from "../src/source-map-core.js";
+import { pinEvidence } from "../src/evidence-pin.js";
 
 const [release] = JSON.parse(
   readFileSync(new URL("../fixtures/sources.json", import.meta.url), "utf8"),
@@ -26,6 +28,7 @@ test("private HTTP maps only known evidence to configured immutable source, with
   const { commit } = release;
   const repository = "internal-workspace/private-checkout";
   const path = "lib/private/connector.ts";
+  const prior = "2".repeat(40);
   writeFileSync(
     env.VIBE_SOURCE_MAP,
     JSON.stringify([
@@ -42,6 +45,7 @@ test("private HTTP maps only known evidence to configured immutable source, with
           },
         ],
       },
+      { service: release.service, release: "v2.8.0", repository, commit: prior },
     ]),
   );
   const server = makeServer(config(env, false));
@@ -116,7 +120,7 @@ test("private HTTP maps only known evidence to configured immutable source, with
         service: event.service,
         occurredAt: new Date(now - 5000).toISOString(),
         release: event.release,
-        previousRelease: "v2.8.1",
+        previousRelease: "v2.8.0",
       })
     ).status,
     201,
@@ -146,12 +150,18 @@ test("private HTTP maps only known evidence to configured immutable source, with
     `${link}/blob/${commit}/lib/private/store.ts`,
   );
   assert.equal(detail.sources.at(-1).href, `${link}/commit/${commit}`);
+  assert.deepEqual(detail.sources.at(-1).releaseDiff, {
+    previousRelease: "v2.8.0",
+    release: "v2.9.0",
+    previousCommit: prior,
+    href: `${link}/compare/${prior}..${commit}`,
+  });
   assert.deepEqual(detail.sources[1], { ref: "E2", status: "unknown" });
   const bundle = await (
     await fetch(incident + "/bundle", { headers: read })
   ).text();
   assert.deepEqual(JSON.parse(bundle), detail.bundle);
-  for (const identifier of [repository, commit, path, "store.ts", "sources"])
+  for (const identifier of [repository, commit, prior, path, "store.ts", "sources", "releaseDiff"])
     assert(!bundle.includes(identifier));
 });
 
@@ -196,4 +206,23 @@ test("Worker source settings enforce byte limits before projecting citations", a
   assert.throws(() => parseSourceMap(exactly + " ", empty, false, 5000), /Invalid source map/);
   assert.throws(() => parseSourceMap('["' + "é".repeat(2499) + '"]', empty, false, 5000),
     /Invalid source map/);
+});
+
+test("deployment diff requires two distinct revisions of the same repository; remapping invalidates the pin", () => {
+  const catalog = { services: ["checkout-api"], releases: ["v2.8.0", "v2.9.0"], routes: [] };
+  const current = {service: "checkout-api", release: "v2.9.0", repository: "team/checkout", commit: "a".repeat(40)};
+  const before = {...current, release: "v2.8.0", repository: "TEAM/Checkout", commit: "b".repeat(40)};
+  const detail = {id: "demo", events: [{ref: "E1", ...current}], context: [
+    {ref: "D1", type: "deployment", service: current.service, release: current.release, previousRelease: before.release},
+  ]};
+  const map = (entries, fictional = false) => parseSourceMap(JSON.stringify(entries), catalog, fictional);
+  const snapshot = (entries, fictional) => ({...detail, ...sourceConnections(detail, map(entries, fictional))});
+  for (const entries of [[current], [before], [current, {...before, repository: "team/elsewhere"}], [current, {...before, commit: current.commit}]])
+    assert.equal(snapshot(entries).sources[1].releaseDiff, undefined);
+  const matching = snapshot([current, before]);
+  assert.equal(matching.sources[0].releaseDiff, undefined);
+  assert.match(matching.sources[1].releaseDiff.href, /github.com\/team\/checkout\/compare\//);
+  assert.equal(snapshot([current, before], true).sources[1].releaseDiff.href, undefined);
+  assert.notEqual(pinEvidence(matching, "test"),
+    pinEvidence(snapshot([current, {...before, commit: "c".repeat(40)}]), "test"));
 });
