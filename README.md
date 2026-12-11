@@ -42,6 +42,7 @@ Use the Node SDK to capture a failed request and its child spans. One private wo
 - [Pinned Codex skill bootstrap and review](docs/skills.md)
 - [Resume checkpoint and test commands](docs/checkpoint.md)
 - [Market and industry release gates](docs/market-release-gates.md)
+- [Customer evidence, competitor comparison, and local roadmap](docs/market-research-2026-12.md)
 
 ## The problem
 

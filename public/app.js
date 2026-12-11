@@ -169,6 +169,54 @@ const cohortWindow = ({ from, to }) => `${utc(from)} to ${utc(to)}`;
 const cohortLimit =
   "Counts describe received samples. The comparison does not estimate production rates or establish cause.";
 
+const releaseBaselineLimit =
+  "Received successful requests only. This does not measure failure rate or prove a cause.";
+function releaseBaselineText(baseline) {
+  if (baseline.state === "unavailable")
+    return ["No clean, equal comparison windows around the recorded deployment."];
+  const { window, scope } = baseline;
+  const rows = [
+    `${scope.service} · ${scope.method} ${scope.route} · deployment at ${utc(window.deployment)}`,
+    `Before: ${utc(window.from)} to deploy. After: deploy to ${utc(window.to)}.`,
+  ];
+  if (baseline.state === "insufficient")
+    rows.push(`Not enough data for medians. Need ${baseline.minimum} successful samples on both sides.`);
+  return rows;
+}
+function releaseBaselineCard(baseline) {
+  const section = el("section", undefined, "comparison");
+  section.setAttribute("aria-label", "Before and after deployment");
+  section.append(el("h3", "Before and after deployment"));
+  for (const line of releaseBaselineText(baseline)) section.append(el("p", line));
+  if (baseline.state !== "unavailable") {
+    const grid = el("div", undefined, "comparison-metrics");
+    for (const [key, label, release] of [
+      ["before", "Before", baseline.previousRelease],
+      ["after", "After", baseline.release],
+    ]) {
+      const group = baseline[key];
+      const panel = el("div", undefined, "comparison-group");
+      panel.append(el("h4", `${label} · ${release}`));
+      panel.append(el("p", `${group.samples.length}${group.capped ? "+" : ""} successful samples`));
+      if (baseline.medianMs)
+        panel.append(el("p", `Median ${baseline.medianMs[key]} ms`, "comparison-median"));
+      if (group.samples.length) {
+        const disclosure = el("details");
+        disclosure.append(el("summary", `Inspect ${label.toLowerCase()} samples`));
+        const list = el("ul");
+        for (const sample of group.samples)
+          list.append(el("li", `${sample.ref} · HTTP ${sample.status} · ${sample.duration} ms · ${utc(sample.occurred)}`));
+        disclosure.append(list);
+        panel.append(disclosure);
+      }
+      grid.append(panel);
+    }
+    section.append(grid);
+  }
+  section.append(el("p", releaseBaselineLimit, "comparison-note"));
+  return section;
+}
+
 function compareRequests(comparison) {
   const { scope, window, minimum, cap, medianMs } = comparison;
   const section = el("section", undefined, "comparison");
@@ -292,6 +340,20 @@ function agentBrief(d, answer) {
         `Insufficient data. At least ${minimum} samples per group are required.`,
       );
     lines.push(cohortLimit);
+  }
+  if (d.releaseBaseline) {
+    const baseline = d.releaseBaseline;
+    lines.push(`Before and after deployment [${baseline.ref}]`, ...releaseBaselineText(baseline));
+    if (baseline.state !== "unavailable") {
+      for (const [key, release] of [["before", baseline.previousRelease], ["after", baseline.release]]) {
+        const group = baseline[key];
+        lines.push(`${key} · ${release} · ${group.samples.length}${group.capped ? "+" : ""} successful samples`);
+        if (baseline.medianMs) lines.push(`Median ${baseline.medianMs[key]} ms`);
+        for (const sample of group.samples)
+          lines.push(`[${sample.ref}] HTTP ${sample.status} · ${sample.duration} ms · ${utc(sample.occurred)}`);
+      }
+    }
+    lines.push(releaseBaselineLimit);
   }
   if (d.sources?.length) {
     const connections = new Map();
@@ -764,6 +826,7 @@ function renderDetail(d, row) {
   composer.append(form);
   analysis.append(composer, results);
   if (d.comparison) analysis.append(compareRequests(d.comparison));
+  if (d.releaseBaseline) analysis.append(releaseBaselineCard(d.releaseBaseline));
   body.append(analysis);
   const ledger = el("section", undefined, "evidence");
   ledger.append(

@@ -83,12 +83,18 @@ def main():
                 detail_path = "/api/v1/incidents/" + first.json()["incident"]
                 initial = api.get(detail_path, headers=reader).json()
                 assert initial["comparison"]["state"] == "insufficient"
+                assert initial["releaseBaseline"]["state"] == "insufficient"
                 assert initial["sources"][0]["status"] == "exact_mapping"
                 assert initial["sources"][0]["href"].endswith("/src/payments/gateway-client.ts#L84")
                 pinned = {**reader, "Vibe-Evidence-Version": initial["evidenceVersion"]}
                 assert api.get(detail_path, headers=pinned).ok
                 assert api.get(detail_path, headers={**reader, "Vibe-Evidence-Version": "bad"}).status == 400
                 assert api.get(detail_path, headers={**auth, "Vibe-Evidence-Version": "bad"}).status == 401
+                for i, ms in enumerate((100, 150, 200), 1):
+                    before = (deployed - timedelta(seconds=i)).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+                    baseline_sample = {**success, "eventId": str(uuid.uuid4()), "durationMs": ms,
+                                       "release": "v2.8.1", "occurredAt": before}
+                    assert api.post("/api/v1/signals", data=baseline_sample, headers=auth).status == 201
                 for i in (1, 2):
                     earlier = datetime.fromisoformat(event["occurredAt"]) - timedelta(seconds=i)
                     stamp = earlier.isoformat(timespec="milliseconds").replace("+00:00", "Z")
@@ -108,9 +114,10 @@ def main():
                                     "51b1c5b4c3a2d1e9f0046ec612ff541020c40ee0.."
                                     "be8590e6fca8a5070bbbad1ab49bada47c2df3d5")
                 bundle = api.get(detail_path + "/bundle", headers=reader).text()
-                for private in ("sources", "evidenceVersion", "shop-checkout", "gateway-client", "releaseDiff", "51b1c5b4"):
+                for private in ("sources", "evidenceVersion", "shop-checkout", "gateway-client", "releaseDiff", "51b1c5b4", "releaseBaseline"):
                     assert private not in bundle
                 assert snapshot["comparison"]["medianMs"] == {"failed": 2150, "healthy": 300}
+                assert snapshot["releaseBaseline"]["medianMs"] == {"before": 150, "after": 300}
                 scoped = api.get("/api/v1/incidents?q=checkout&limit=1",headers=reader)
                 assert scoped.ok and len(scoped.json()["incidents"]) == 1
                 assert api.get("/api/v1/incidents?q=absent",headers=reader).json()["incidents"] == []
@@ -126,11 +133,18 @@ def main():
                 expect(cohort.get_by_text("S3 ·", exact=False)).to_contain_text("350 ms")
                 page.get_by_role("link",name="Show evidence E1",exact=True).first.click()
                 expect(page.locator("#evidence-E1 ul")).to_contain_text("2000 ms")
+                baseline_card = page.get_by_role("region", name="Before and after deployment")
+                expect(baseline_card).to_contain_text("Median 150 ms")
+                expect(baseline_card).to_contain_text("Median 300 ms")
+                baseline_card.get_by_text("Inspect before samples", exact=True).click()
+                expect(baseline_card.get_by_text("B1 · HTTP", exact=False)).to_be_visible()
                 page.locator("#evidence-D1 summary").click()
                 expect(page.get_by_role("link",name="Compare deployed revisions: v2.8.1 → v2.9.0")).to_have_attribute("href", diff_url)
                 page.get_by_role("button",name="Preview agent brief").click()
                 expect(page.get_by_role("textbox",name="Agent brief preview")).to_have_value(
                     re.compile(r"Deployment diff \[D1\]"))
+                expect(page.get_by_role("textbox",name="Agent brief preview")).to_have_value(
+                    re.compile(r"Before and after deployment \[D1\]"))
                 page.keyboard.press("Escape")
                 with page.expect_download() as download:
                     page.get_by_role("button",name="Export redacted bundle").click()

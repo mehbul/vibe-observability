@@ -163,6 +163,7 @@ server.setRequestHandler(CallToolRequestSchema, async ({ params }) => {
         events,
         context = [],
         comparison,
+        releaseBaseline,
         sources,
         evidenceVersion,
       } = await read("/" + args.id, expected);
@@ -178,6 +179,7 @@ server.setRequestHandler(CallToolRequestSchema, async ({ params }) => {
         events,
         context,
         ...(comparison ? { comparison } : {}),
+        ...(releaseBaseline ? { releaseBaseline } : {}),
         ...(sources === undefined ? {} : { sources }),
         ...investigate(events, context, args.question),
       };

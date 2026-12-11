@@ -1,3 +1,4 @@
+import { releaseBaseline, releaseBaselineStatement } from "./release-baseline.js";
 import { contextStatements, correlate } from "./signals.js";
 import { lifecycleRead, describeLifecycle } from "./lifecycle.js";
 import { cohortStatements, compareCohorts } from "./cohort.js";
@@ -66,6 +67,7 @@ export function detailPlan(id, options, now) {
     ...contextStatements(id, after),
     ...cohortStatements(id, after),
     ...lifecycleRead(id, after, now),
+    releaseBaselineStatement(id, after),
   ];
   function result([
     rows,
@@ -75,6 +77,7 @@ export function detailPlan(id, options, now) {
     successes,
     history,
     markers,
+    releaseRows,
   ]) {
     if (!rows.length)
       throw new InputError("Incident unavailable or expired.", 404);
@@ -85,8 +88,10 @@ export function detailPlan(id, options, now) {
       spans: JSON.parse(r.spans),
     }));
     const context = correlate(logs, deployments, successes, events[0]);
+    const baseline = releaseBaseline(releaseRows, context, events[0]);
     return {
       id,
+      ...(baseline ? { releaseBaseline: baseline } : {}),
       title: cases[events[0].kind],
       events,
       context,
