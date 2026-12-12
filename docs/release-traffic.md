@@ -2,6 +2,35 @@
 
 Open an incident and look for **Release traffic and error rate** after the deployment comparison. In the local fictional checkout demo, two releases each handled 500 requests in their five-minute window; the HTTP 5xx rate moved from 1% to 9%. This is a comparison, not proof of causation.
 
+## Verify the denominator on localhost
+
+```sh
+node scripts/first-release-rate.js
+node scripts/first-release-rate.js --gap
+```
+
+This example starts a fresh local Vibe workspace, a local gateway, and two
+fictional loopback replicas. It makes real HTTP requests and counts completed
+responses at the gateway instead of estimating totals from spans. A synthetic
+clock compresses the ten closed minute buckets into one short exercise. The
+complete run reports 15/500 (3%) before and 100/500 (20%) after. The gap run
+counts only one replica for one minute, labels that minute partial, and
+withholds the after rate. The same ten finalized payloads can be retried
+without consuming quota again. The exercise also admits a deployment, a
+sampled failure and a coded log within a combined daily limit of 13 rows.
+It never uses an existing database, real traffic, or a hosted service.
+
+For the same contract on local Workers and D1, run
+`python3 test/worker_release_rate.py` with the repo's Wrangler and Playwright
+installed. It also checks that complete coverage produces one in-app rate
+alert and partial coverage produces none.
+
+For an actual integration, retain only the selected scopes' five most recent
+finalized pre-deploy minutes and submit them with the five finalized post-deploy
+minutes for one observed rollout. On restart or uncertain coverage, do not
+backfill silently. This example demonstrates a counting boundary and a budget,
+not a production gateway, a durable retry queue, or an OTLP metrics receiver.
+
 ## Collect the denominator
 
 At an authoritative server, gateway or metrics collector, count **all completed HTTP requests** by service, registered route template, method, release and UTC completion minute. Count every HTTP 5xx completion in that same population as a server error. A client error (4xx) counts in the total, not as a server error. Client disconnects without a completed response are outside this metric. Assign each request exactly once at the same boundary for both releases. Do not add downstream span counts or sampled failures/successes to the denominator.

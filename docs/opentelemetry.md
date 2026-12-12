@@ -14,6 +14,10 @@ The script sends one fictional HTTP 504, one HTTP 200 comparison, and a coded lo
 
 To see an actual three-span cross-service trace, run `npm run private:otel-sample -- --distributed` and open the newest **HTTP request failed** incident. The [waterfall](trace-waterfall.md) reveals the checkout server → client → order server relationship and the coded log attached to the order span.
 
+The trace/log exporter does not populate request volume or HTTP 5xx rates.
+[Verify a complete denominator on localhost](release-traffic.md#verify-the-denominator-on-localhost)
+before enabling rate-based alerts.
+
 ## Map an exporter
 
 Use a service and release already registered in your workspace. For both signals, send `service.name` and `service.version` as resource attributes. These projections preserve the following fields:
