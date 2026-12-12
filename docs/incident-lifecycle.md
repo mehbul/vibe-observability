@@ -1,0 +1,29 @@
+# Incident triage: open, resolve, reopen
+
+A failure group starts **Open**. Resolving or reopening it records a human decision in this workspace; it does not change the application, suppress intake, notify anyone, or hide evidence. Status is visible beside the incident, in its detail panel and through the read API. Resolve an incident when you have independently verified the fix, not merely because an investigation suggests one.
+
+## Turn on operator actions (optional)
+
+Node/SQLite and the optional Workers/D1 target support the same operator API. Apply migration 006 before updating a D1 worker; Node migrates on startup. Do not deploy a newer worker against an older database. The change is additive; a rollback of server code is not a database restore. Keep a protected snapshot/export before migrating.
+
+Keep the normal **reader** and server-side **ingest** credentials separate. To opt in, generate an independent random secret (for example with `openssl rand -hex 32`) and set **VIBE_OPERATOR_TOKEN** through your process's secret manager or a Worker secret. Never put the value in source, a URL, a frontend build, telemetry or an agent configuration. Misconfigured or reused tokens fail configuration. Removing the operator token disables further changes; the retained status stays readable. The demo, frozen Vercel preview, exported replay and MCP tools cannot change status. No paid service is required.
+
+In a private workspace over HTTPS or loopback, select an incident and expand **Manage incident status**. Enter the operator credential and choose **Resolve incident** or **Reopen incident**. The app clears the input on submission/closing the disclosure; it never writes the credential to browser storage, telemetry or the audit trail. Only share it with operators; a shared token identifies a role, **not a named person**. Disable credential logging in your own reverse proxy. Keep the reader and operator roles separate even if one person holds both.
+
+### HTTP contract
+
+- Read `GET /api/v1/incidents/:id` with the reader credential. `lifecycle` includes `status`, `revision`, an opaque `anchor` for the displayed failure, at most 12 retained actions and optional recurrence evidence. A configured private implementation advertises `operatorActions:true`. Absence means read-only.
+- Explicitly `POST /api/v1/incidents/:id/status` with `Authorization: Bearer <operator credential>`, `Content-Type: application/json` and `X-Vibe-Operator: 1`. The JSON body contains exactly `{"status":"resolved","revision":"<from GET>","anchor":"<from GET>"}`; use `"open"` to reopen. There is no free-form note or caller-supplied actor field.
+- Success returns HTTP 200 and the new status/revision. A stale revision or failure snapshot, duplicate status, or a future-dated latest sample returns 409; read again before deciding. A lost response may already have committed. Do not automatically resubmit. A missing/expired incident returns 404. An incorrect credential returns 401; disabled writes and cross-site action requests are rejected. Bearer tokens for status **cannot** read evidence or ingest. Browser actions explicitly omit ambient credentials and do not follow redirects.
+
+### When a recurrence appears
+
+The triage choice remains **Resolved** until an operator reopens it. The panel flags “Failure observed again” only if the newest retained failure (E1) is on a different release and there is a matching **recorded deployment**, for the same service, from the release on the resolved failure to E1's release. Both records must be received after resolution, with strictly ordered occurrence times: resolution, deployment, failure. The latest activation at or before the failure must be unambiguous; a superseding rollback, same-time activation, missing signal or different prior release does not qualify. The panel includes the two timestamps, releases and evidence reference. Labels are never sorted or parsed as version numbers. This establishes recurrence across observed deployments, not causality. A lower-numbered version can be deployed later.
+
+This deliberately evaluates the **current evidence snapshot**, not a permanent regression ledger. It may miss intermediate deployments, older recurrences outside E1, clock-skewed observations and services with parallel deployments. Register separate service labels for distinct environments because there is no independent environment/deployment-stream dimension here. Not seeing a signal is not evidence of recovery. No incident is automatically closed or reopened.
+
+### Limits and verification
+
+Audit is limited to the latest 12 explicit changes per retained incident. Transitions use a transactional compare-and-set. Reads omit actions outside event retention, pruning removes them, and deleting the last stored event for the group clears its activity. If the most recent decision expires, the effective state returns to Open. There are no free-form comments, external IDs, per-user RBAC, immutable compliance log or retention guarantees beyond the local workspace. Replay fixtures exclude operational history and identifiers. The application does not promise full Sentry issue-management parity: [Sentry’s issue API](https://docs.sentry.io/api/events/update-an-issue/) documents a richer set of statuses and release handling; its [issue details](https://docs.sentry.io/product/issues/issue-details/) include wider lifecycle and collaboration capabilities.
+
+Run `npm test` for the private HTTP, concurrency, role isolation, deployment-order, expiry and replay checks. For browser gates install the existing pinned Playwright and axe dependencies, the locked Cloudflare toolchain, and Chromium; run `python test/lifecycle_browser.py node d1` from the repository root. This exercises the local emulated Worker as well as the SQLite service, not a remote deployment.

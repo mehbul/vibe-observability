@@ -1,0 +1,96 @@
+"""Exercise environment scope checks through real loopback Wrangler + D1."""
+import json
+import os
+from pathlib import Path
+import secrets
+import tempfile
+from datetime import datetime, timezone
+import uuid
+
+from playwright.sync_api import expect, sync_playwright
+from worker_smoke import local_config, local_worker
+import subprocess
+
+
+PREFIX = "/env/staging"
+INBOX = "/api/v1/incidents"
+
+
+def main():
+    with tempfile.TemporaryDirectory() as tmp:
+        command = ["cloudflare/node_modules/.bin/wrangler"]
+        config = local_config(Path(tmp, "scopes"))
+        cfg = Path(config[1])
+        data = json.loads(cfg.read_text())
+        data["d1_databases"].append({
+            **data["d1_databases"][0], "binding": "STAGING_DB",
+            "database_name": "vibe-obs-local-staging",
+            "database_id": "00000000-0000-4000-8000-000000000001",
+        })
+        cfg.write_text(json.dumps(data))
+        env = {**os.environ, "CI": "true", "WRANGLER_SEND_METRICS": "false",
+               "WRANGLER_LOG_PATH": tmp + "/wrangler.log", "XDG_CONFIG_HOME": tmp + "/config"}
+        read, write, sr, sw = (secrets.token_hex(32) for _ in range(4))
+        credentials = Path(tmp, "credentials.env")
+        credentials.write_text(
+            f"VIBE_READ_TOKEN={read}\nVIBE_INGEST_TOKEN={write}\n"
+            f"VIBE_STAGING_READ_TOKEN={sr}\nVIBE_STAGING_INGEST_TOKEN={sw}\n"
+        )
+        auth = lambda token: {"Authorization": "Bearer " + token}
+        for db in ("DB", "STAGING_DB"):
+            subprocess.run(command + ["d1", "migrations", "apply", db, *config],
+                           env=env, check=True, stdout=subprocess.DEVNULL)
+
+        def mark(binding, scope):
+            subprocess.run(command + ["d1", "execute", binding, *config,
+                "--command", f"INSERT OR REPLACE INTO workspace_scope VALUES (1, '{scope}');"],
+                env=env, check=True, stdout=subprocess.DEVNULL)
+
+        mark("DB", "production")
+        # Wrong marker emulates a stage binding pointed at a production D1 DB.
+        mark("STAGING_DB", "production")
+        with sync_playwright() as p:
+            with local_worker(tmp, command, config, env, credentials, read, write) as url:
+                api = p.request.new_context(base_url=url)
+                assert api.get(INBOX, headers=auth(read)).status == 200
+                assert api.get(PREFIX + INBOX, headers=auth(sr)).status == 503
+                assert api.post(PREFIX + "/v1/traces", data={}, headers=auth(sw)).status == 503
+                api.dispose()
+
+            mark("STAGING_DB", "staging")
+            with local_worker(tmp, command, config, env, credentials, read, write) as url:
+                api = p.request.new_context(base_url=url)
+                event = {"eventId":str(uuid.uuid4()), "traceId":uuid.uuid4().hex,
+                         "occurredAt":datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00","Z"),
+                         "kind":"timeout", "service":"checkout-api", "method":"POST", "route":"/checkout",
+                         "status":504, "release":"v2.9.0", "durationMs":200,
+                         "spans":[{"stage":"upstream","durationMs":190,"outcome":"error"}]}
+                assert api.get(INBOX, headers=auth(sr)).status == 401
+                assert api.get(PREFIX + INBOX, headers=auth(read)).status == 401
+                assert api.post(PREFIX + "/api/v1/events", data=event, headers=auth(write)).status == 401
+                staged = api.post(PREFIX + "/api/v1/events", data=event, headers=auth(sw))
+                assert staged.status == 201, staged.text()
+                incident = staged.json()["incident"]
+                assert api.get(INBOX + "/" + incident, headers=auth(read)).status == 404
+                assert api.get(INBOX, headers=auth(read)).json()["incidents"] == []
+                snapshot = api.get(PREFIX + INBOX + "/" + incident, headers=auth(sr)).json()
+                assert snapshot["environment"] == "staging"
+                prod = api.post("/api/v1/events", data=event, headers=auth(write))
+                assert prod.status == 201 and prod.json()["incident"] == incident
+
+                browser = p.chromium.launch(executable_path=os.environ.get("CHROME_BIN"))
+                page = browser.new_page(viewport={"width": 320, "height": 720},
+                                        http_credentials={"username":"viewer", "password":sr})
+                page.goto(url + PREFIX + "/")
+                expect(page.locator("#mode")).to_have_text("Staging workspace")
+                expect(page.get_by_role("link", name="Staging")).to_have_attribute("aria-current", "page")
+                expect(page.get_by_role("link", name="Production")).to_have_attribute("href", "/")
+                expect(page.locator("#list").get_by_role("button")).to_have_count(1)
+                assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+                browser.close()
+                api.dispose()
+        print("Local Workers + D1: separate credentials, databases, scope guards, and 320px workspace verified.")
+
+
+if __name__ == "__main__":
+    main()

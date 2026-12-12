@@ -1,0 +1,13 @@
+{
+  "schema": "vibe.fixture.v1",
+  "events": [
+    {
+      "ageSeconds": 0,
+      "kind": "timeout",
+      "method": "POST",
+      "status": 504,
+      "durationMs": 2410,
+      "spans": [{ "stage": "upstream", "durationMs": 2389, "outcome": "error" }]
+    }
+  ]
+}

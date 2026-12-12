@@ -1,0 +1,21 @@
+{
+  "name": "vibe-observability",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24.13.0"
+  },
+  "scripts": {
+    "demo": "node src/server.js --demo",
+    "start": "node src/server.js",
+    "test": "node --test test/*.test.js",
+    "replay": "node scripts/replay.js",
+    "sample": "node scripts/sample.js",
+    "setup": "node scripts/setup.js",
+    "private": "node --env-file=.vibe/reader.env --env-file=.vibe/ingest.env src/server.js",
+    "private:sample": "node --env-file=.vibe/ingest.env scripts/sample.js",
+    "private:otel-sample": "node --env-file=.vibe/ingest.env scripts/otel-sample.js",
+    "build:vercel-preview": "node scripts/build-vercel-preview.js"
+  }
+}

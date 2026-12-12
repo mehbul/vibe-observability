@@ -1,0 +1,13 @@
+node_modules/
+.agents/
+skills-lock.json
+.vibe/
+.env
+.env.*
+*.sqlite*
+__pycache__/
+.wrangler/
+.dev.vars*
+cloudflare/wrangler.private.json
+
+/vercel-stage/.vercel/

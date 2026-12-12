@@ -1,0 +1,363 @@
+"""Run from the repository root with Python Playwright and Chromium."""
+from contextlib import contextmanager
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+import shutil
+import signal
+import subprocess
+from tempfile import TemporaryDirectory
+
+from playwright.sync_api import expect, sync_playwright
+
+
+@contextmanager
+def launch(command, env, cwd=None):
+    if cwd is None:
+        env = {**os.environ, **env}
+    process = subprocess.Popen(
+        command, cwd=cwd, env={**env, "PORT": "0"},
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True,
+    )
+    try:
+        for line in process.stdout:
+            match = re.search(r"http://127\.0\.0\.1:\d+", line)
+            if match:
+                yield match.group()
+                break
+        else:
+            raise RuntimeError("Server exited before reporting its listening address")
+    finally:
+        if process.poll() is None:
+            os.killpg(process.pid, signal.SIGTERM)
+        process.wait(timeout=10)
+
+
+def audit(page, scenario):
+    source = Path(__file__).parent / "a11y/node_modules/axe-core/axe.min.js"
+    page.evaluate(source.read_text())
+    violations = page.evaluate("""async () => {
+      const result = await axe.run(document, {
+        runOnly: {type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]}
+      });
+      return result.violations.map(v => ({id: v.id, targets: v.nodes.flatMap(n => n.target)}));
+    }""")
+    assert not violations, (scenario, violations)
+    print(f"axe-core: {scenario} passed.")
+
+def demo(browser, url, folder, token=None):
+    for width, height in [(1440, 920), (390, 844), (320, 740)]:
+        context = browser.new_context(viewport={"width": width, "height": height},
+                                      permissions=["clipboard-read", "clipboard-write"],
+                                      http_credentials={"username":"viewer","password":token} if token else None)
+        page = context.new_page()
+        errors = []
+        requests = []
+        page.on("request", lambda request: requests.append(request.url))
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        held = []
+        if width == 1440:
+            page.route("**/api/v1/incidents", lambda route: held.append(route))
+        page.goto(url, wait_until="commit")
+        if width == 1440:
+            expect(page.get_by_role("heading", name="Loading workspace…")).to_be_visible()
+            expect(page.locator("#detail")).to_have_attribute("aria-busy", "true")
+            # The module request can arrive just after the loading shell paints.
+            for _ in range(30):
+                if held:
+                    break
+                page.wait_for_timeout(30)
+            assert len(held) == 1
+            held.pop().continue_()
+            page.unroute("**/api/v1/incidents")
+        expect(page.get_by_role("heading", name="Upstream timeout")).to_be_visible()
+        expect(page.locator("#total")).to_have_text("80")
+        expect(page.locator("#mode")).to_have_text("Protected fictional preview" if token else "Fictional demo")
+        if token:
+            expect(page.locator("#retention")).to_have_text("Frozen fictional snapshot")
+        expect(page.get_by_role("checkbox", name="Ask local model for hypotheses")).to_have_count(0)
+        waterfall = page.get_by_role("region", name="Distributed trace waterfall")
+        expect(waterfall).to_contain_text("3 timed spans")
+        expect(waterfall).to_contain_text("2 services")
+        remote = waterfall.locator("details").filter(has=page.locator("summary b", has_text="order-sync"))
+        remote.locator("summary").focus()
+        page.keyboard.press("Enter")
+        expect(remote.get_by_text("retry_scheduled", exact=False)).to_be_visible()
+        expect(remote.locator("summary")).to_contain_text("Child of W2")
+        remote.locator("summary").click()
+        cohorts = page.get_by_role("region", name="Healthy vs. failing requests")
+        expect(cohorts).to_contain_text("8 (capped) received samples")
+        expect(cohorts).to_contain_text("5 received samples")
+        expect(cohorts).to_contain_text("Median")
+        expect(cohorts).to_contain_text("production rates")
+        samples = cohorts.get_by_text("Inspect successful samples", exact=True)
+        samples.focus()
+        page.keyboard.press("Enter")
+        expect(cohorts.get_by_text(re.compile(r"^S5 .* HTTP 200"))).to_be_visible()
+        samples.click()
+        if width == 390:
+            order = page.get_by_role("button", name=re.compile("Invalid dependency response"))
+            order.click()
+            expect(cohorts).to_contain_text("Insufficient data")
+            expect(cohorts.get_by_text(re.compile(r"^Median"))).to_have_count(0)
+            page.get_by_role("button", name=re.compile("Upstream timeout")).click()
+            expect(cohorts).to_contain_text("5 received samples")
+        if not token:
+            page.get_by_role("link", name="Show evidence E1", exact=True).first.click()
+            e1 = page.locator("#evidence-E1")
+            expect(e1.locator("summary")).to_be_focused()
+            expect(e1).to_contain_text("Exact operator mapping for the failed upstream span")
+            expect(e1).to_contain_text("src/payments/gateway-client.ts:84")
+            expect(e1.get_by_role("link")).to_have_count(0)
+            audit(page, f"mapped fictional evidence {width}x{height}")
+        suggestion = page.get_by_role("button", name="Compare success", exact=True)
+        suggestion.focus()
+        page.keyboard.press("Enter")
+        question = page.get_by_role("textbox", name="Ask about this incident")
+        expect(question).to_be_focused()
+        expect(question).to_have_value("How did a successful request compare?")
+        page.get_by_role("button", name="Investigate", exact=True).click()
+        expect(page.get_by_role("heading", name="Successful-request comparison")).to_be_visible()
+        expect(page.get_by_text("Analysis complete", exact=False)).to_be_visible()
+        page.get_by_role("link", name="Show evidence S1", exact=True).click()
+        expect(page.locator("#evidence-S1 summary")).to_be_focused()
+        expect(page.locator("#evidence-S1")).to_contain_text("HTTP 200")
+        expect(page.locator("#evidence-S1")).to_contain_text("POST /checkout")
+        audit(page, f"expanded evidence {width}x{height}")
+        expect(page.locator("nav button")).to_have_count(4)
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        search = page.get_by_role("searchbox", name="Filter incidents")
+        page.keyboard.press("Control+k")
+        expect(search).to_be_focused()
+        search.fill("unknown")
+        expect(page.get_by_text("No matching incidents.", exact=False)).to_be_visible()
+        expect(page.get_by_role("heading", name="No results for this filter")).to_be_visible()
+        page.get_by_role("button", name="Clear filter").click()
+        expect(search).to_be_focused()
+        button = page.get_by_role("button", name=re.compile("Connection pool exhausted"))
+        button.focus()
+        page.keyboard.press("Enter")
+        expect(page.get_by_role("heading", name="Connection pool exhausted")).to_be_focused()
+        page.get_by_role("link", name="Show evidence E1", exact=True).first.click()
+        expect(page.locator("#evidence-E1 summary")).to_be_focused()
+        expect(page.locator("#evidence-E1 ul")).to_contain_text("database")
+        preview = page.get_by_role("button", name="Preview agent brief")
+        preview.focus()
+        page.keyboard.press("Enter")
+        dialog = page.get_by_role("dialog", name="Agent brief")
+        expect(dialog).to_be_visible()
+        expect(dialog.get_by_role("button", name="Close", exact=True)).to_be_focused()
+        preview_text = dialog.get_by_role("textbox", name="Agent brief preview")
+        assert preview_text.evaluate("element => element.scrollTop") == 0
+        brief = preview_text.input_value()
+        assert all(text in brief for text in ("Hypotheses", "[E1]", "search-api", "Request cohort comparison", "[F1]", "[S5]"))
+        pin = None
+        if not token:
+            assert "Configured release commit (fictional)" in brief and "shop-search@" in brief
+            pin = json.loads(next(line for line in brief.splitlines() if line.startswith('{"id":')))
+            assert re.fullmatch("[a-f0-9]{24}", pin["id"])
+            assert re.fullmatch("[a-f0-9]{64}", pin["expectedEvidenceVersion"])
+            response = context.request.get(
+                f"{url}/api/v1/incidents/{pin['id']}",
+                headers={"Vibe-Evidence-Version": pin["expectedEvidenceVersion"]},
+            )
+            assert response.ok and response.json()["evidenceVersion"] == pin["expectedEvidenceVersion"]
+        else:
+            assert "expectedEvidenceVersion" not in brief
+        audit(page, f"brief dialog {width}x{height}")
+        dialog.get_by_role("button", name="Copy agent brief").click()
+        expect(dialog.get_by_role("status")).to_contain_text("Agent brief copied")
+        assert page.evaluate("navigator.clipboard.readText()") == brief
+        with page.expect_download() as brief_download:
+            dialog.get_by_role("button", name="Download brief").click()
+        assert brief_download.value.suggested_filename == "vibe-agent-brief.txt"
+        brief_path = Path(folder, "agent-brief.txt")
+        brief_download.value.save_as(brief_path)
+        assert brief_path.read_text() == brief
+        page.keyboard.press("Escape")
+        expect(dialog).not_to_be_visible()
+        expect(preview).to_be_focused()
+        with page.expect_download() as download:
+            page.get_by_role("button", name="Export redacted bundle").click()
+        path = Path(folder, "export.json")
+        download.value.save_as(path)
+        result = subprocess.run(["node", "scripts/replay.js", str(path)], check=True,
+                                capture_output=True, text=True)
+        replay = json.loads(result.stdout)
+        assert replay["mode"] == "offline fixture" and len(replay["events"]) == 12
+        assert "search-api" not in path.read_text() and "shop-search" not in path.read_text()
+        if pin:
+            assert all(value not in path.read_text() for value in pin.values())
+        page.get_by_role("button", name="Refresh").click()
+        expect(page.get_by_role("heading", name="Connection pool exhausted")).to_be_visible()
+        assert not errors, errors
+        assert all(request.startswith((url + "/", "blob:" + url, "data:")) for request in requests), requests
+        print(f"{width}x{height}: search, keyboard selection, evidence, copy, export and offline replay passed.")
+        context.close()
+
+
+def live(browser, folder):
+    checkout = Path(folder, "private-checkout")
+    checkout.mkdir()
+    for name in ("src", "scripts", "public", "fixtures", "migrations"):
+        shutil.copytree(name, checkout / name)
+    shutil.copyfile("package.json", checkout / "package.json")
+    env = {**os.environ, "VIBE_DB": str(checkout / ".vibe/events.sqlite")}
+    for key in ("VIBE_READ_TOKEN", "VIBE_INGEST_TOKEN", "VIBE_CATALOG"):
+        env.pop(key, None)
+    setup = ["npm", "run", "setup"]
+    completed = subprocess.run(setup,cwd=checkout,env=env,check=True,capture_output=True,text=True)
+    root = checkout / ".vibe"
+    mapping = json.loads(Path("fixtures/sources.json").read_text())[:1]
+    mapping[0]["repository"] = "internal-example/private-checkout"
+    source_map = root / "sources.json"
+    source_map.write_text(json.dumps(mapping))
+    env["VIBE_SOURCE_MAP"] = str(source_map)
+    reader,writer = root / "reader.env",root / "ingest.env"
+    assert root.stat().st_mode & 0o777 == 0o700
+    assert all(f.stat().st_mode & 0o777 == 0o600 for f in (reader,writer))
+    read,write = (f.read_text().strip().split("=",1)[1] for f in (reader,writer))
+    assert read != write and len(read) == len(write) == 64
+    assert read not in completed.stdout and write not in completed.stdout
+    assert subprocess.run(setup,cwd=checkout,env=env,capture_output=True).returncode != 0
+    assert reader.read_text().endswith(read+"\n") and writer.read_text().endswith(write+"\n")
+    with launch(["npm", "run", "private"], env, checkout) as url:
+        page = browser.new_page(http_credentials={"username": "viewer", "password": read})
+        page.goto(url)
+        expect(page.get_by_role("heading", name="Connect your first service")).to_be_visible()
+        audit(page, "private empty workspace")
+        page.route("**/api/v1/incidents", lambda route: route.fulfill(status=503))
+        page.get_by_role("button", name="Refresh").click()
+        expect(page.get_by_role("heading", name="Workspace unavailable")).to_be_visible()
+        audit(page, "recoverable workspace error")
+        page.unroute("**/api/v1/incidents")
+        page.get_by_role("button", name="Retry workspace").click()
+        expect(page.get_by_role("heading", name="Connect your first service")).to_be_visible()
+        subprocess.run(["npm", "run", "private:sample"], cwd=checkout, check=True, capture_output=True,
+                       env={**env, "PORT": url.rsplit(":", 1)[1]})
+        page.get_by_role("button", name="Refresh").click()
+        expect(page.get_by_role("heading", name="Upstream timeout")).to_be_visible()
+        expect(page.locator("#total")).to_have_text("1")
+        page.get_by_role("link", name="Show evidence E1", exact=True).first.click()
+        expect(page.locator("#evidence-E1")).to_contain_text("2389 ms")
+        source = page.locator("#evidence-E1").get_by_role("link", name=re.compile("Open.*GitHub"))
+        href = "https://github.com/internal-example/private-checkout/blob/" + mapping[0]["commit"] + "/src/payments/gateway-client.ts#L84"
+        expect(source).to_have_attribute("href", href)
+        expect(source).to_have_attribute("rel", "noreferrer")
+        page.get_by_role("button", name="Preview agent brief").click()
+        expect(page.get_by_role("dialog")).to_contain_text("private source locations")
+        brief = page.get_by_role("textbox", name="Agent brief preview").input_value()
+        assert "gateway-client.ts:84" in brief and "[E1]" in brief
+        page.keyboard.press("Escape")
+        subprocess.run(["npm", "run", "private:otel-sample"], cwd=checkout, check=True,
+                       capture_output=True, env={**env, "PORT": url.rsplit(":", 1)[1]})
+        page.get_by_role("button", name="Refresh").click()
+        page.get_by_role("button", name=re.compile("HTTP request failed")).click()
+        expect(page.get_by_role("heading", name="HTTP request failed")).to_be_visible()
+        page.get_by_role("link", name="Show evidence S1", exact=True).click()
+        expect(page.locator("#evidence-S1")).to_contain_text("HTTP 200")
+        page.close()
+    with launch(["npm", "run", "private"], env, checkout) as url:
+        page = browser.new_page(http_credentials={"username": "viewer", "password": read})
+        page.goto(url)
+        expect(page.get_by_role("button", name=re.compile("HTTP request failed"))).to_be_visible()
+        page.get_by_role("button", name=re.compile("Upstream timeout")).click()
+        expect(page.get_by_role("heading", name="Upstream timeout")).to_be_visible()
+        page.close()
+    print("Private workspace: browser authentication, SDK intake, refresh, evidence and persistence passed.")
+
+
+def catalog_pages(browser, folder):
+    read = secrets.token_hex(32)
+    db = str(Path(folder, "catalog.sqlite"))
+    catalog = str(Path(folder, "catalog.json"))
+    subprocess.run(["node", "--input-type=module", "-e", """
+        import { writeFileSync } from "node:fs";
+        import { catalogFixture } from "./test/catalog-fixture.js";
+        import { Store } from "./src/store.js";
+        const {catalog, inputs} = catalogFixture(Date.now());
+        writeFileSync(process.argv[2], JSON.stringify(catalog));
+        const store = new Store(process.argv[1], {catalog});
+        for (const input of inputs) store.ingest(input);
+        store.db.close();
+    """, db, catalog], check=True)
+    env = {"VIBE_READ_TOKEN": read, "VIBE_INGEST_TOKEN": secrets.token_hex(32),
+           "VIBE_DB": db, "VIBE_CATALOG": catalog}
+    with launch(["npm", "start"], env) as url:
+        page = browser.new_page(http_credentials={"username":"viewer", "password":read},
+                                viewport={"width":390,"height":844})
+        page.goto(url)
+        nav = page.get_by_role("navigation",name="Incident list")
+        expect(nav.get_by_role("button")).to_have_count(25)
+        expect(page.locator("#range")).to_contain_text("Page 1")
+        first = nav.get_by_role("button").first.get_attribute("data-id")
+        page.get_by_role("button",name="Next incident page").click()
+        expect(page.locator("#range")).to_contain_text("Page 2")
+        expect(nav.get_by_role("button").first).to_be_focused()
+        assert nav.get_by_role("button").first.get_attribute("data-id") != first
+        page.get_by_role("button",name="Previous incident page").click()
+        expect(nav.get_by_role("button").first).to_have_attribute("data-id",first)
+        page.get_by_role("searchbox",name="Filter incidents").fill("legacy-checkout")
+        expect(nav.get_by_role("button")).to_have_count(16)
+        nav.get_by_role("button",name=re.compile("service-15")).click()
+        expect(page.locator(".path")).to_contain_text("service-15")
+        expect(page.locator(".path")).to_contain_text("/legacy-checkout")
+        page.close()
+    print("Mobile inbox: next/previous cursor navigation, focus and full catalog search passed.")
+
+
+def model_assisted(browser, folder):
+    with launch(["node", "test/model-peer.js"], {}) as peer:
+        read, write = secrets.token_hex(32), secrets.token_hex(32)
+        env = {"VIBE_READ_TOKEN": read, "VIBE_INGEST_TOKEN": write,
+               "VIBE_DB": str(Path(folder, "model.sqlite")), "VIBE_LOCAL_MODEL": "sample:local",
+               "VIBE_LOCAL_MODEL_PORT": peer.rsplit(":",1)[1], "VIBE_LOCAL_MODEL_TIMEOUT_MS": "1500"}
+        with launch(["npm","start"], env) as url:
+            subprocess.run(["npm","run","sample"],check=True,capture_output=True,
+                           env={**os.environ,**env,"PORT": url.rsplit(":",1)[1]})
+            for width, height in [(1440, 920), (390, 844), (320, 740)]:
+                page = browser.new_page(viewport={"width":width,"height":height},
+                    http_credentials={"username":"viewer","password":read})
+                page.goto(url)
+                expect(page.get_by_role("heading",name="Upstream timeout")).to_be_visible()
+                expect(page.get_by_text("Local model available",exact=False)).to_be_visible()
+                toggle=page.get_by_role("checkbox",name="Ask local model for hypotheses")
+                expect(toggle).not_to_be_checked()
+                toggle.focus()
+                page.keyboard.press("Space")
+                expect(toggle).to_be_checked()
+                question=page.get_by_role("textbox",name="Ask about this incident")
+                question.fill("What was slow?")
+                question.press("Enter")
+                expect(page.get_by_text("Local model suggestions are ready.",exact=False)).to_be_visible()
+                model=page.locator(".finding").filter(has_text="Model hypotheses")
+                expect(model).to_contain_text("failed stage may account")
+                model.get_by_role("link",name="Show evidence E1").click()
+                expect(page.locator("#evidence-E1 summary")).to_be_focused()
+                assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+                audit(page,f"local model hypotheses {width}x{height}")
+                question.press("Enter")
+                expect(page.get_by_text("Local model unavailable.",exact=False)).to_be_visible()
+                expect(model).to_have_count(0)
+                expect(page.get_by_text("The request returned HTTP 504",exact=False)).to_be_visible()
+                page.close()
+    print("Local inference: keyboard opt-in, cited hypotheses, responsive UI and server fallback passed.")
+
+
+if __name__ == "__main__":
+    chrome = os.environ.get("CHROME_BIN") or shutil.which("chromium") or shutil.which("google-chrome")
+    with TemporaryDirectory() as folder, sync_playwright() as p:
+        browser = p.chromium.launch(executable_path=chrome)
+        try:
+            with launch(["npm", "run", "demo"], {}) as url:
+                demo(browser, url, folder)
+            token=secrets.token_hex(32)
+            with launch(["node","test/vercel-preview-host.mjs"],{"VERCEL_ENV":"preview","VIBE_PREVIEW_TOKEN":token}) as url:
+                demo(browser,url,folder,token)
+            live(browser, folder)
+            catalog_pages(browser, folder)
+            model_assisted(browser, folder)
+        finally:
+            browser.close()
