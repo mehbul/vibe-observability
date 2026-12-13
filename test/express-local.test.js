@@ -69,6 +69,10 @@ test("route rehearsal forwards the original error and only queues bounded, finis
     assert.equal(row.release,"local-1");
     assert.equal(row.route,"/orders/:id");
     assert.equal(row.status,502);
-    assert.doesNotMatch(JSON.stringify(row),/sensitive|933|secret|\/tmp\/app/);
+    assert.deepEqual(Object.keys(row).sort(),[
+      "durationMs","eventId","kind","method","occurredAt","release","route","service","spans","status","traceId",
+    ]);
+    // A random trace ID may contain the same digits as a path parameter.
+    assert.doesNotMatch(JSON.stringify(row),/sensitive|\/orders\/933|secret|\/tmp\/app/);
   }
 });
