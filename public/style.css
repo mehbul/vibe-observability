@@ -989,3 +989,11 @@ footer {
 .local-proof p { margin: .45rem 0; font-size: .85rem; overflow-wrap: anywhere; }
 .local-proof label { display: block; margin-top: .55rem; font-weight: 650; }
 .local-proof input { display: block; max-width: 100%; font: inherit; margin: .35rem 0; }
+
+.trace-dependencies { border: 1px solid #d4dce5; border-radius: .5rem; padding: .65rem; overflow-wrap: anywhere; }
+.trace-dependencies h4, .trace-dependencies p { margin: 0 0 .35rem; }
+.trace-dependencies ul { list-style: none; padding: 0; margin: 0; }
+.trace-dependencies li { border-top: 1px solid #d4dce5; padding: .35rem 0; }
+.trace-dependencies small { display: block; color: #415268; margin: .15rem 0; }
+.dependency-links { display: flex; flex-wrap: wrap; gap: .4rem; }
+.dependency-links button { font: 600 .78rem monospace; min-height: 28px; }

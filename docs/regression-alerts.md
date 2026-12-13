@@ -1,6 +1,6 @@
 # Regression alerts
 
-Open **Regression alerts** in the incident inbox, then **Inspect incident**. It filters the inbox to the linked incident and opens the current evidence. An alert is a dated observation, not a diagnosis, a page, or an instruction to change production. No API keys, external notifications, webhooks or GitHub writes are involved.
+Open **Regression alerts** in the incident inbox, then **Inspect incident**. It filters the inbox to the linked incident and opens the current evidence. An alert is a dated observation, not a diagnosis, a page, or an instruction to change production. No external messages are sent by default. Operators can separately opt in to a [single signed webhook relay](alert-relay.md). No GitHub writes are involved.
 
 The reader-authenticated `GET /api/v1/alerts` returns at most 25 newest alerts, with `hasMore` and the active thresholds. On a scoped workspace use the normal environment-specific API prefix. Reads do not run the scanner. Writers and operators do not gain reader access. Alert records are not included in the exported replay fixture.
 

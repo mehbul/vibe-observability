@@ -43,7 +43,7 @@ function pair(root, path) {
   const decoded = JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(map));
   if (decoded?.version!==3 || !Array.isArray(decoded.sources) || typeof decoded.mappings!=="string")
     throw new Error("Expected an ordinary version 3 source map.");
-  return { path, javascript: sha256(js), map: sha256(map) };
+  return { path, javascript: sha256(js), map: sha256(map), source, decoded };
 }
 
 export function recordArtifacts(directory, commit, paths) {
@@ -51,10 +51,10 @@ export function recordArtifacts(directory, commit, paths) {
       !paths.every(fileName) || new Set(paths).size!==paths.length)
     throw new Error("Choose a commit and 1–16 distinct build-relative JS files.");
   const root=realpathSync(directory);
-  return {type:"vibe-build-artifacts/v1",commit,files:[...paths].sort().map(path=>pair(root,path))};
+  return {type:"vibe-build-artifacts/v1",commit,files:[...paths].sort().map(path=>{ const {source,decoded,...record}=pair(root,path); return record; })};
 }
 
-export function verifyArtifacts(directory, commit, manifestPath, expectedDigest) {
+export function readVerifiedArtifacts(directory, commit, manifestPath, expectedDigest) {
   if (!revision(commit) || !digest(expectedDigest)) throw new Error("Supply the expected build SHA and manifest digest.");
   const bytes=readBounded(manifestPath,maxManifest);
   if (sha256(bytes)!==expectedDigest) throw new Error("Manifest digest does not match release metadata.");
@@ -62,14 +62,22 @@ export function verifyArtifacts(directory, commit, manifestPath, expectedDigest)
   if (!keys(manifest,["type","commit","files"]) || manifest.type!=="vibe-build-artifacts/v1" || manifest.commit!==commit ||
       !Array.isArray(manifest.files) || !manifest.files.every(f=>keys(f,["path","javascript","map"])&&digest(f.javascript)&&digest(f.map)))
     throw new Error("Manifest does not describe this build revision.");
-  const observed=recordArtifacts(directory,commit,manifest.files.map(f=>f.path));
+  const paths=manifest.files.map(f=>f.path);
+  if (!paths.length || paths.length>maxFiles || !paths.every(fileName) || new Set(paths).size!==paths.length)
+    throw new Error("Choose 1–16 distinct build-relative JS files.");
+  const root=realpathSync(directory);
   const expected=new Map(manifest.files.map(f=>[f.path,f]));
-  for(const item of observed.files) {
+  return paths.map(path=>{
+    const item=pair(root,path);
     const before=expected.get(item.path);
     if (item.javascript!==before.javascript || item.map!==before.map)
       throw new Error("Emitted JavaScript or source map differs from the trusted build.");
-  }
-  return {state:"matched",pairs:observed.files.length};
+    return item;
+  });
+}
+
+export function verifyArtifacts(directory, commit, manifestPath, expectedDigest) {
+  return {state:"matched",pairs:readVerifiedArtifacts(directory,commit,manifestPath,expectedDigest).length};
 }
 if (process.argv[1] && import.meta.url===pathToFileURL(resolve(process.argv[1])).href) {
   try {

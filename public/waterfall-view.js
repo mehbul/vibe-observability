@@ -1,3 +1,21 @@
+// A projection of the authenticated E1 waterfall, never inferred from timing,
+// matching service names, or unobserved parent identifiers.
+export function observedDependencies(data) {
+  if (!data || data.spansCapped) return [];
+  const spans = new Map(data.spans.map((s) => [s.ref, s]));
+  const edges = new Map();
+  for (const child of data.spans) {
+    if (child.relation !== "observed") continue;
+    const parent = spans.get(child.parent);
+    if (!parent || parent.service === child.service) continue;
+    const key = JSON.stringify([parent.service, child.service]);
+    if (!edges.has(key))
+      edges.set(key, { from: parent.service, to: child.service, links: [] });
+    edges.get(key).links.push({ parent: parent.ref, child: child.ref });
+  }
+  return [...edges.values()];
+}
+
 // Relative text timings carry the same information as the decorative bars.
 export function waterfallCard(data) {
   const el = (tag, text, cls) => {
@@ -31,6 +49,46 @@ export function waterfallCard(data) {
         " observed window",
     ),
   );
+  const dependencies = el("section", undefined, "trace-dependencies");
+  dependencies.setAttribute("aria-label", "Observed service dependencies");
+  dependencies.append(el("h4", "Service dependencies"));
+  const edges = observedDependencies(data);
+  dependencies.append(
+    el("p", "This trace only. Each direction comes from a received parent and child span; this is not a complete map of your system.", "comparison-note"),
+  );
+  const summaries = new Map();
+  if (edges.length) {
+    const edgeList = el("ul");
+    for (const edge of edges) {
+      const item = el("li");
+      item.append(
+        el("strong", edge.from + " → " + edge.to),
+        el("small", edge.links.length + (edge.links.length === 1 ? " observed link" : " observed links")),
+      );
+      const evidence = el("div", undefined, "dependency-links");
+      for (const link of edge.links) {
+        const button = el("button", link.parent + " → " + link.child);
+        button.type = "button";
+        button.setAttribute("aria-label", "Inspect span " + link.child + " in the waterfall (child of " + link.parent + ")");
+        button.addEventListener("click", () => {
+          const summary = summaries.get(link.child);
+          if (summary) {
+            summary.parentElement.open = true;
+            summary.focus();
+          }
+        });
+        evidence.append(button);
+      }
+      item.append(evidence);
+      edgeList.append(item);
+    }
+    dependencies.append(edgeList);
+  } else {
+    dependencies.append(el("p", data.spansCapped
+      ? "Dependency links withheld because the trace was capped."
+      : "No cross-service parent-child links verified in the received spans."));
+  }
+  section.append(dependencies);
   const list = el("ol", undefined, "waterfall-rows");
   const relations = {
     root: "No parent reported",
@@ -54,6 +112,7 @@ export function waterfallCard(data) {
     const row = el("li");
     const details = el("details"),
       summary = el("summary");
+    summaries.set(s.ref, summary);
     const tag = el("span", s.ref, "waterfall-ref");
     const label =
       s.service +

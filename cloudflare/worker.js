@@ -1,3 +1,4 @@
+import { deliveryPath, deliveryToken, authorizeDelivery, deliveryPlan } from "../src/alert-delivery.js";
 import { deployConfig, deployAccess, registrationPlan, deployRegistryPlan, incidentSources } from "../src/ci-provenance.js";
 import { editIssue, githubTriage } from "../src/ownership.js";
 import { isOtlp, otlpPlan, otlpError } from "../src/otel.js";
@@ -43,6 +44,7 @@ function workerScopes(env) {
     DB: env.STAGING_DB,
     ASSETS: env.ASSETS,
     VIBE_READ_TOKEN: env.VIBE_STAGING_READ_TOKEN,
+    VIBE_ALERT_FEED_TOKEN: env.VIBE_STAGING_ALERT_FEED_TOKEN,
     VIBE_INGEST_TOKEN: env.VIBE_STAGING_INGEST_TOKEN,
     VIBE_OPERATOR_TOKEN: env.VIBE_STAGING_OPERATOR_TOKEN,
     VIBE_DEPLOY_TOKEN: env.VIBE_STAGING_DEPLOY_TOKEN,
@@ -55,14 +57,21 @@ function workerScopes(env) {
     key !== "ASSETS" && value !== undefined);
   credentials(env.VIBE_READ_TOKEN, env.VIBE_INGEST_TOKEN, env.VIBE_OPERATOR_TOKEN);
   deployConfig(env, catalog);
+  workerFeedToken(env);
   if (!enabled) return null;
   deployConfig(stage, catalog);
+  workerFeedToken(stage);
   if (!stage.DB || !env.DB || stage.DB === env.DB)
     throw new Error("Scoped environments require separate D1 bindings.");
   credentials(stage.VIBE_READ_TOKEN, stage.VIBE_INGEST_TOKEN, stage.VIBE_OPERATOR_TOKEN);
-  assertScopeTokens(env.VIBE_READ_TOKEN, env.VIBE_INGEST_TOKEN, env.VIBE_OPERATOR_TOKEN, env.VIBE_DEPLOY_TOKEN,
-    stage.VIBE_READ_TOKEN, stage.VIBE_INGEST_TOKEN, stage.VIBE_OPERATOR_TOKEN, stage.VIBE_DEPLOY_TOKEN);
+  assertScopeTokens(env.VIBE_READ_TOKEN, env.VIBE_INGEST_TOKEN, env.VIBE_OPERATOR_TOKEN, env.VIBE_DEPLOY_TOKEN, env.VIBE_ALERT_FEED_TOKEN,
+    stage.VIBE_READ_TOKEN, stage.VIBE_INGEST_TOKEN, stage.VIBE_OPERATOR_TOKEN, stage.VIBE_DEPLOY_TOKEN, stage.VIBE_ALERT_FEED_TOKEN);
   return stage;
+}
+
+function workerFeedToken(env) {
+  return deliveryToken(env.VIBE_ALERT_FEED_TOKEN, env.VIBE_READ_TOKEN, env.VIBE_INGEST_TOKEN,
+    env.VIBE_OPERATOR_TOKEN, env.VIBE_DEPLOY_TOKEN);
 }
 
 async function verifyDbScope(db, environment) {
@@ -208,6 +217,11 @@ export default {
       }
       if (otlp || req.method !== "GET")
         throw new InputError("Method unavailable.", 405);
+      if (path === deliveryPath) {
+        authorizeDelivery(workerFeedToken(env), auth, req.headers.has("origin") || req.headers.has("sec-fetch-site"));
+        await verifyDbScope(env.DB, environment);
+        return json(await run(env.DB, deliveryPlan(options, Date.now(), environment)));
+      }
       if (!reader(auth, env.VIBE_READ_TOKEN))
         return json({ error: "Reader credential required." }, 401, {
           "WWW-Authenticate": environmentChallenge(environment, challenge),

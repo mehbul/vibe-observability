@@ -1,3 +1,4 @@
+import { deliveryPath, deliveryToken, authorizeDelivery, deliveryPlan } from "./alert-delivery.js";
 import { deployConfig, deployAccess, registrationPlan, deployRegistryPlan, incidentSources } from "./ci-provenance.js";
 import { editIssue, githubTriage } from "./ownership.js";
 import {
@@ -80,6 +81,7 @@ export function config(env, demo) {
     read,
     write,
     operatorToken,
+    feedToken: demo ? undefined : env.VIBE_ALERT_FEED_TOKEN,
     deploy: demo ? null : deployConfig(env, catalog),
     path: demo ? ":memory:" : resolve(env.VIBE_DB ?? ".vibe/events.sqlite"),
     days: numeric(env.VIBE_RETENTION_DAYS, 7, 1, 90),
@@ -129,6 +131,7 @@ async function payload(req) {
 }
 function makeWorkspace(options) {
   const { demo, read, write, localModel, sourceMap, operatorToken } = options;
+  const feedToken = demo ? undefined : deliveryToken(options.feedToken, read, write, operatorToken, options.deploy?.token);
   if (!demo && operatorToken !== undefined)
     credentials(read, write, operatorToken);
   const assist = modelAssistant(localModel);
@@ -231,6 +234,10 @@ function makeWorkspace(options) {
         /^\/api\/v1\/incidents\/([a-f0-9]{24})\/hypotheses$/.exec(route);
       if (otlp || (req.method !== "GET" && !modelRoute))
         throw new InputError("Method unavailable.", 405);
+      if (route === deliveryPath && req.method === "GET") {
+        authorizeDelivery(feedToken, req.headers.authorization ?? "", Boolean(req.headers.origin || req.headers["sec-fetch-site"]));
+        return json(200, store.execute(deliveryPlan(store, store.clock(), environment)));
+      }
       if (!demo) {
         const header = req.headers.authorization ?? "";
         if (!reader(header, read)) {
@@ -366,8 +373,8 @@ export function makeServer(options) {
       throw new Error("Scoped environments require separate private SQLite files.");
     credentials(options.read, options.write, options.operatorToken);
     credentials(staging.read, staging.write, staging.operatorToken);
-    assertScopeTokens(options.read, options.write, options.operatorToken, options.deploy?.token,
-      staging.read, staging.write, staging.operatorToken, staging.deploy?.token);
+    assertScopeTokens(options.read, options.write, options.operatorToken, options.deploy?.token, options.feedToken,
+      staging.read, staging.write, staging.operatorToken, staging.deploy?.token, staging.feedToken);
     const primary = diskIdentity(options.path), stage = diskIdentity(staging.path);
     if ([primary.file, stage.file].some((file) => /-(wal|shm|journal)$/.test(file)))
       throw new Error("Use SQLite filenames distinct from journal sidecars.");

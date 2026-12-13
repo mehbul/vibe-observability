@@ -11,3 +11,17 @@ An incident's **Trace waterfall** shows the timed spans received for the latest 
 * Each query is indexed by trace. Consider at most 48 received spans and 24 logs whose end or log time falls within 10 minutes either side of E1 and inside retention. The longest accepted span is 10 minutes. A waterfall is not proof of completeness or causation: sampling, missing instrumentation and cross-service clock skew can affect it.
 * OTLP times are stored to microsecond precision. Names, log messages, raw IDs, span links, query strings and arbitrary attributes aren't collected. IDs are retained only as digests; API, agent brief and read-only MCP expose relative timing and presentation refs, not those digests. The offline replay fixture intentionally excludes this trace tree. A changed waterfall invalidates a pinned handoff.
 * Migration `008-waterfall.sql` adds nullable timing fields and a table for non-server spans. Older records remain usable; an old export retry does not retroactively add a parent or timings. New timing-only spans consume the same daily and retained budget as a single event or log, do not count as HTTP requests, and expire under the same retention policy. No new network dependencies.
+
+## Observed service dependencies
+
+Open an incident and look above the waterfall for **Service dependencies**.
+The map groups parent → child edges between different service labels in the
+received E1 spans. The label on each row is a count of observed span links, not
+a traffic rate. Select a span pair with the keyboard or mouse to open and focus
+its child row in the waterfall, which shows the child timing and parent reference.
+
+This is a trace-local view, not an inventory, a workspace-wide topology, or proof
+of causation. Missing, ambiguous and cyclic parent links are not mapped. If the
+waterfall caps the received span list, the view withholds all links rather than
+guessing which parent is unique. No additional telemetry, endpoint, query, or
+permission is needed; no topology is added to the offline replay bundle.

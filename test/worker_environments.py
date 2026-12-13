@@ -14,6 +14,7 @@ import subprocess
 
 PREFIX = "/env/staging"
 INBOX = "/api/v1/incidents"
+DELIVERY = "/api/v1/alerts/delivery"
 
 
 def main():
@@ -30,11 +31,12 @@ def main():
         cfg.write_text(json.dumps(data))
         env = {**os.environ, "CI": "true", "WRANGLER_SEND_METRICS": "false",
                "WRANGLER_LOG_PATH": tmp + "/wrangler.log", "XDG_CONFIG_HOME": tmp + "/config"}
-        read, write, sr, sw = (secrets.token_hex(32) for _ in range(4))
+        read, write, sr, sw, pf, sf = (secrets.token_hex(32) for _ in range(6))
         credentials = Path(tmp, "credentials.env")
         credentials.write_text(
             f"VIBE_READ_TOKEN={read}\nVIBE_INGEST_TOKEN={write}\n"
             f"VIBE_STAGING_READ_TOKEN={sr}\nVIBE_STAGING_INGEST_TOKEN={sw}\n"
+            f"VIBE_ALERT_FEED_TOKEN={pf}\nVIBE_STAGING_ALERT_FEED_TOKEN={sf}\n"
         )
         auth = lambda token: {"Authorization": "Bearer " + token}
         for db in ("DB", "STAGING_DB"):
@@ -54,6 +56,7 @@ def main():
                 api = p.request.new_context(base_url=url)
                 assert api.get(INBOX, headers=auth(read)).status == 200
                 assert api.get(PREFIX + INBOX, headers=auth(sr)).status == 503
+                assert api.get(PREFIX + DELIVERY, headers=auth(sf)).status == 503
                 assert api.post(PREFIX + "/v1/traces", data={}, headers=auth(sw)).status == 503
                 api.dispose()
 
@@ -66,6 +69,10 @@ def main():
                          "status":504, "release":"v2.9.0", "durationMs":200,
                          "spans":[{"stage":"upstream","durationMs":190,"outcome":"error"}]}
                 assert api.get(INBOX, headers=auth(sr)).status == 401
+                assert api.get(PREFIX + DELIVERY, headers=auth(pf)).status == 401
+                assert api.get(DELIVERY, headers=auth(sf)).status == 401
+                assert api.get(PREFIX + DELIVERY, headers=auth(sf)).json()["environment"] == "staging"
+                assert api.get(DELIVERY, headers=auth(pf)).json()["environment"] == "production"
                 assert api.get(PREFIX + INBOX, headers=auth(read)).status == 401
                 assert api.post(PREFIX + "/api/v1/events", data=event, headers=auth(write)).status == 401
                 staged = api.post(PREFIX + "/api/v1/events", data=event, headers=auth(sw))
