@@ -1224,6 +1224,15 @@ let cursors = [null];
 let listRequest;
 let searchTimer;
 
+function renderDeploymentRegistry(registry) {
+  const status = $("deployment-registry");
+  status.hidden = !registry;
+  if (!registry) { status.textContent = ""; return; }
+  const warning = registry.state === "full" ? " · Full: new releases cannot register"
+    : registry.state === "near_capacity" ? " · nearing capacity" : "";
+  status.textContent = `CI releases: ${registry.used}/${registry.limit}${warning}`;
+}
+
 function renderEnvironments({ environment, environmentPaths }) {
   const nav = $("environments");
   nav.hidden = !environment;
@@ -1271,6 +1280,7 @@ async function loadPage(history, focusList = false) {
       : overview.environment === "production" ? "Production workspace"
         : overview.environment === "staging" ? "Staging workspace" : "Private workspace";
     renderEnvironments(overview);
+    renderDeploymentRegistry(overview.deploymentRegistry);
     $("range").textContent =
       cursors.length > 1 || overview.hasMore
         ? "Page " + cursors.length + " · newest failure first"
@@ -1293,6 +1303,7 @@ async function loadPage(history, focusList = false) {
     ++generation;
     $("mode").textContent = "Disconnected";
     renderEnvironments({});
+    renderDeploymentRegistry(null);
     alertRequest?.abort();
     $("alerts-feed").hidden = true;
     $("alerts-content").replaceChildren();

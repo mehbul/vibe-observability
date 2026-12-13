@@ -23,6 +23,20 @@ export function deployAccess(config, auth, browserRequest) {
   requireInput(config && !browserRequest, "Server-side CI registration is not enabled for this request.", 403);
   writer(auth, config.token, "Deploy");
 }
+const registryLimit = 128;
+const warningRemaining = 16;
+
+export function deployRegistryPlan() {
+  return {
+    statements: [["SELECT COUNT(*) AS used FROM ci_deployments", []]],
+    result: ([[row]]) => {
+      const used = row.used, remaining = Math.max(0, registryLimit - used);
+      return {used, limit:registryLimit, remaining,
+        state: !remaining ? "full" : remaining <= warningRemaining ? "near_capacity" : "available"};
+    },
+  };
+}
+
 export function registrationPlan(body, scope, catalog) {
   shape(body, ["service", "release", "repository", "commit", "files"]);
   const { service, release, repository, commit } = body;
@@ -39,7 +53,7 @@ export function registrationPlan(body, scope, catalog) {
   const encoded = JSON.stringify(files);
   return {
     statements: [
-      ["INSERT INTO ci_deployments(service,release,repository,commit_sha,files) SELECT ?,?,?,?,? WHERE (SELECT COUNT(*) FROM ci_deployments)<128 ON CONFLICT(service,release) DO NOTHING RETURNING 1", [service,release,repository,commit,encoded]],
+      ["INSERT INTO ci_deployments(service,release,repository,commit_sha,files) SELECT ?,?,?,?,? WHERE (SELECT COUNT(*) FROM ci_deployments)<? ON CONFLICT(service,release) DO NOTHING RETURNING 1", [service,release,repository,commit,encoded,registryLimit]],
       ["SELECT repository,commit_sha,files FROM ci_deployments WHERE service=? AND release=?", [service,release]],
     ],
     result: ([insert, [row]]) => {

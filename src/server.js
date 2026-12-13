@@ -1,4 +1,4 @@
-import { deployConfig, deployAccess, registrationPlan, incidentSources } from "./ci-provenance.js";
+import { deployConfig, deployAccess, registrationPlan, deployRegistryPlan, incidentSources } from "./ci-provenance.js";
 import { editIssue, githubTriage } from "./ownership.js";
 import {
   evidenceVersion,
@@ -281,7 +281,9 @@ function makeWorkspace(options) {
         route.startsWith("/api/v1/incidents?")
       ) {
         const params = new URL(route, "http://localhost").searchParams;
-        return json(200, { demo, ...(!demo ? { alertFeedAvailable: true } : {}), ...scopedMetadata(environment), ...store.overview(params) });
+        return json(200, { demo, ...(!demo ? { alertFeedAvailable: true } : {}), ...scopedMetadata(environment),
+          ...(options.deploy ? {deploymentRegistry:store.execute(deployRegistryPlan())} : {}),
+          ...store.overview(params) });
       }
       const match = /^\/api\/v1\/incidents\/([a-f0-9]{24})(\/bundle)?$/.exec(
         route,

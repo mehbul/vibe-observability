@@ -34,7 +34,7 @@ Optional snippet for a **protected, successful** GitHub Actions release job; not
 
 `VIBE_TOOLS` is the trusted path to the Vibe repository. Set `RELEASE_LABEL` to the exact version embedded in the shipped application (use a trusted release output in real CI). Use `--print` instead of `--register` to inspect a manifest **without sending it**. For other CI systems supply `GITHUB_WORKSPACE`, `GITHUB_REPOSITORY`, and the full 40-character lowercase `GITHUB_SHA` explicitly. To remain entirely local, point `VIBE_ENDPOINT` to a loopback workspace; do not configure credentials on a public CI runner just to try the example.
 
-The standalone endpoint is `POST /api/v1/ci/deployments` with JSON `{service,release,repository,commit,files:[{path,lines}]}` and a deploy bearer. Identical retries return 200; a conflicting registration returns 409 without changing the first one. The registry holds at most 128 immutable release entries **per workspace** (429 at capacity), bounded to 32 approved paths per release and 8 KiB per request. Registrations survive restarts and telemetry expiry to prevent old labels from being rebound; there is no overwrite/delete endpoint. Back up and rotate to a new workspace when appropriate. Manifests include private filenames, repo names, commits and line counts, not source contents; protect workspace backups accordingly. The deployment timestamp/rollout signal is separate: keep reporting actual deployment markers via the normal signal path to correlate time and compare releases.
+The standalone endpoint is `POST /api/v1/ci/deployments` with JSON `{service,release,repository,commit,files:[{path,lines}]}` and a deploy bearer. Identical retries return 200; a conflicting registration returns 409 without changing the first one. The registry holds at most 128 immutable release entries **per workspace** (429 at capacity), bounded to 32 approved paths per release and 8 KiB per request. Registrations survive restarts and telemetry expiry to prevent old labels from being rebound; there is no overwrite/delete endpoint. The private workspace footer shows how many slots are used and warns when 16 or fewer remain. The authenticated inbox response exposes the same scoped summary as `deploymentRegistry`. The limit is a Vibe lifetime cap, not a Cloudflare plan quota. At four new release labels per day it fills in 32 days. Back up and plan a new workspace before filling it; never reuse labels. Existing registrations and identical retries still work at capacity. Manifests include private filenames, repo names, commits and line counts, not source contents; protect workspace backups accordingly. The deployment timestamp/rollout signal is separate: keep reporting actual deployment markers via the normal signal path to correlate time and compare releases.
 
 ## 3. Capture a minimized frame from your own Node service
 
@@ -54,9 +54,55 @@ try {
 }
 ```
 
-Only use a native, unmodified server-side error; never wrap a browser/user-submitted stack as trusted instrumentation. `APP_ROOT` must be the absolute deployed repository root. The helper considers only the top Node/V8 frame on a POSIX path. A recognized path becomes a SHA-256 file key scoped to service, release and deployed commit, plus the reported positive line. The raw stack, message, function, column and filesystem root stay in the app. Do not use this path for minified/transpiled code unless the runtime file and line really correspond to the selected tracked blob. OTLP exception text, remote source maps, inline/eval frames and browser symbolication are **not** supported.
+Only use a native, unmodified server-side error; never wrap a browser/user-submitted stack as trusted instrumentation. `APP_ROOT` must be the absolute deployed repository root. The helper considers only the top Node/V8 frame on a POSIX path. A recognized path becomes a SHA-256 file key scoped to service, release and deployed commit, plus the reported positive line. The raw stack, message, function, column and filesystem root stay in the app. For compiled TypeScript, use the artifact check below before trusting mapped positions. OTLP exception text, remote source maps, inline/eval frames and browser symbolication are **not** supported.
 
 Only a successful intake-time match stores an approved manifest index and line (no raw key/path on the event). Register before serving traffic if first-request coverage matters: unmatched historical frames are never backfilled. The private incident, pinned agent handoff and UI show **reported stack frame matched** and an immutable GitHub file/line when available. The link authenticates the release/file association, **not** code execution, rollout completion, who sent a failure, or cause; the reported position still depends on trustworthy application instrumentation. Missing, foreign or out-of-range frames get at most the registered **commit**, never a guessed file. An unregistered release with no operator mapping is explicitly unknown. CI registrations take priority over manual file heuristics for the same release. If a manual mapping disagrees on repository or SHA, both source links are withheld. Existing operator-only mappings retain their prior behavior. Redacted offline evidence never includes the repo, commit, filename, key or line.
+
+## Compiled Node services: check the deployed files and maps
+
+For a Node service with local maps, register the **original tracked**
+TypeScript file. Build once in the trusted release job and keep the emitted
+JavaScript and its adjacent external `.map` together. Run Node with
+[`--enable-source-maps`](https://nodejs.org/download/release/v24.12.0/docs/api/cli.html#--enable-source-maps).
+A disposable TypeScript checkout verified that Node can report the original
+tracked line to Vibe. Missing maps or a frame from another reported revision
+produce only the registered commit, not a source line.
+
+A stale map paired with the old claimed revision is different: **unguarded
+Node can still report a different, valid-looking original line.** Use the
+opt-in artifact check to stop startup when a listed file or its map differs
+from the trusted build output. Sentry's [source-map troubleshooting and
+artifact matching](https://docs.sentry.io/platforms/javascript/guides/node/sourcemaps/troubleshooting_js/)
+is the competitor reference. Vibe's check does not upload maps or perform
+general symbolication.
+
+```sh
+# Trusted build job: run once after compiling the exact commit.
+node "$VIBE_TOOLS/scripts/verify-build-artifacts.js" record \
+  "$APP_ROOT" "$BUILD_SHA" dist/checkout.mjs > vibe-build-artifacts.json
+sha256sum vibe-build-artifacts.json
+
+# Store the resulting digest in protected release metadata separate from
+# the artifact, then enforce verification before executing the local app.
+node "$VIBE_TOOLS/scripts/verify-build-artifacts.js" verify \
+  "$APP_ROOT" "$BUILD_SHA" "$APP_ROOT/vibe-build-artifacts.json" "$MANIFEST_DIGEST" &&
+  exec node --enable-source-maps "$APP_ROOT/dist/checkout.mjs"
+```
+
+This covers only the 1–16 allowlisted local JavaScript/map pairs, up to 2 MiB
+per file. List the emitted files whose application frames you will trust.
+The guard expects the pinned manifest digest and build SHA from trusted
+release metadata, refuses missing or swapped bytes, and performs no network
+IO. It does not establish that the compiler generated a correct map in the
+first place, attest which code ran, or monitor filesystem changes after
+startup. Keep the verified build directory immutable. The application
+should omit frame reporting if it cannot keep these assumptions.
+
+To reproduce with a disposable service, use a trusted TypeScript 5.9.3
+compiler and run `node test/compiled-source-map-smoke.mjs /absolute/path/to/tsc`.
+It tests matching, missing, cross-revision, stale and restored maps against a
+fresh localhost workspace. Regular `npm test` covers the guard without
+adding a dependency on TypeScript.
 
 ## Verify without deploying
 

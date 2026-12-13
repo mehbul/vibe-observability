@@ -1,4 +1,4 @@
-import { deployConfig, deployAccess, registrationPlan, incidentSources } from "../src/ci-provenance.js";
+import { deployConfig, deployAccess, registrationPlan, deployRegistryPlan, incidentSources } from "../src/ci-provenance.js";
 import { editIssue, githubTriage } from "../src/ownership.js";
 import { isOtlp, otlpPlan, otlpError } from "../src/otel.js";
 import { parseSourceMap } from "../src/source-map-core.js";
@@ -227,6 +227,7 @@ export default {
           demo: false,
           ...scopedMetadata(environment),
           alertFeedAvailable: true,
+          ...(options.deploy ? {deploymentRegistry:await run(env.DB,deployRegistryPlan())} : {}),
           ...(await run(
             env.DB,
             overviewPlan(options, Date.now(), url.searchParams),

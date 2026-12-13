@@ -25,6 +25,16 @@ def main():
                             'await checkCi(JSON.parse(process.env.VIBE_SCENARIO));'],
                            env={**env, "VIBE_SCENARIO": json.dumps(dict(url=url,read=read,write=write,deploy=deploy))},
                            check=True, timeout=45)
+            if os.environ.get("CHROME_BIN"):
+                from playwright.sync_api import expect, sync_playwright
+                with sync_playwright() as pw:
+                    browser = pw.chromium.launch(executable_path=os.environ["CHROME_BIN"])
+                    page = browser.new_page(viewport={"width":320,"height":740},
+                                            http_credentials={"username":"viewer","password":read})
+                    page.goto(url)
+                    expect(page.locator("#deployment-registry")).to_have_text("CI releases: 1/128")
+                    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+                    browser.close()
         print("Loopback Worker/D1: registered Git blob, matched exception line, withheld unrecognized frames, redacted export.")
 
 
