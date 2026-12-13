@@ -5,6 +5,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { checkFirstApp } from "../scripts/check-first-app.js";
 import { buildManifest } from "../scripts/ci-deployment.js";
 import { capture, captureSourceFrame, send } from "../src/sdk.js";
 
@@ -64,6 +65,12 @@ export async function checkCi({url,read,write,deploy}) {
     assert.equal(source.status,"reported_ci_frame");
     assert.equal(source.href,`https://github.com/${repository}/blob/${revision}/${path}#L2`);
     assert.deepEqual(source.location,{path,line:2});
+    const firstApp=await checkFirstApp({
+      VIBE_VERIFY_WORKSPACE:url,VIBE_READ_TOKEN:read,VIBE_EXPECTED_REPOSITORY:repository,
+      VIBE_EXPECTED_COMMIT:revision,VIBE_EXPECTED_SERVICE:service,VIBE_EXPECTED_RELEASE:release,
+      VIBE_EXPECTED_FILE:path,VIBE_EXPECTED_LINE:"2",
+    },first.incident);
+    assert.equal(firstApp.code,"verified");
     const text=JSON.stringify(detail);
     for(const secret of [error.message,root,frame.key,'"ci_frame":','"sourceFrame":']) assert.ok(!text.includes(secret),secret);
     const exportText=await (await get(route+"/bundle")).text();

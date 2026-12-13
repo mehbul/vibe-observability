@@ -32,7 +32,7 @@ Use the Node SDK to capture a failed request and its child spans. Each private w
 
 - [First private workspace](docs/setup.md)
 - [Separate production and staging environments](docs/environments.md)
-- [Record your first checkout incident](docs/first-incident.md)
+- [Record your first checkout incident](docs/first-incident.md) and [verify your own app’s first reported source line](docs/first-app-check.md)
 - [Hosted option, free-tier tradeoffs and deployment checklist](docs/operations.md)
 - [SDK, HTTP API, export format and read-only MCP tools](docs/telemetry.md)
 - [Evidence-backed investigation, comparison telemetry and optional local model](docs/investigation.md)

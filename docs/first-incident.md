@@ -26,6 +26,8 @@ node scripts/first-incident.js --check
 
 ## Move the pattern to your service
 
+When you switch from the sample to your own service and use the [CI source registry](ci-provenance.md), run the [read-only first-app check](first-app-check.md) against a known localhost failure. It distinguishes a healthy connection from a verified source line. A fixture-only or manually configured source match cannot pass this stricter check.
+
 [The runnable handler](../examples/checkout/app.js) records route templates, typed outcomes and durations. It captures the failure once and reuses its trace ID for a fixed-vocabulary log. No URL parameters, bodies, headers or raw exceptions enter telemetry. The three-record in-memory buffer is **only for this two-request workshop**. Use a bounded server-side queue or your existing [OpenTelemetry Collector](opentelemetry.md) for a running service. Never give a reader credential to the application.
 
 ### Register the release from deployment metadata
