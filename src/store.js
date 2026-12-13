@@ -21,6 +21,7 @@ export const migrations = [
   "011-regression-alerts.sql",
   "012-ci-provenance.sql",
   "013-sample-dimensions.sql",
+  "014-ci-registry-capacity.sql",
 ];
 
 export class Store {

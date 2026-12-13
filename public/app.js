@@ -1228,9 +1228,13 @@ function renderDeploymentRegistry(registry) {
   const status = $("deployment-registry");
   status.hidden = !registry;
   if (!registry) { status.textContent = ""; return; }
-  const warning = registry.state === "full" ? " · Full: new releases cannot register"
-    : registry.state === "near_capacity" ? " · nearing capacity" : "";
-  status.textContent = `CI releases: ${registry.used}/${registry.limit}${warning}`;
+  const warning = {
+    storage_full: " · History full: back up and start a new workspace",
+    storage_near_capacity: " · History nearing capacity",
+    full: " · Active slots full: rotate the release catalog",
+    near_capacity: " · Active slots nearing capacity",
+  }[registry.state] ?? "";
+  status.textContent = `CI releases: ${registry.used}/${registry.limit} active · ${registry.archived} archived · ${registry.total}/${registry.storageLimit} stored${warning}`;
 }
 
 function renderEnvironments({ environment, environmentPaths }) {

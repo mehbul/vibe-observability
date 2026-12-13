@@ -241,7 +241,7 @@ export default {
           demo: false,
           ...scopedMetadata(environment),
           alertFeedAvailable: true,
-          ...(options.deploy ? {deploymentRegistry:await run(env.DB,deployRegistryPlan())} : {}),
+          ...(options.deploy ? {deploymentRegistry:await run(env.DB,deployRegistryPlan(options.deploy, options.catalog))} : {}),
           ...(await run(
             env.DB,
             overviewPlan(options, Date.now(), url.searchParams),

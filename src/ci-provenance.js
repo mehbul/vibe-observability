@@ -25,14 +25,25 @@ export function deployAccess(config, auth, browserRequest) {
 }
 const registryLimit = 128;
 const warningRemaining = 16;
+const archiveLimit = 4096; // Includes the active registrations.
+const archiveWarning = 128;
+const releaseLabel = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,47}$/;
+// One bind for the allowlist even when it has 128 labels. Each membership
+// lookup can use the service/release primary key rather than scanning history.
+const activeCount = `SELECT COUNT(*) FROM ci_deployments
+  WHERE service=? AND release IN (SELECT value FROM json_each(?))`;
+const usage = "SELECT total FROM ci_registry_usage WHERE singleton=1";
+const capacityParams = (scope, catalog) => [scope.service, JSON.stringify(catalog.releases)];
 
-export function deployRegistryPlan() {
+export function deployRegistryPlan(scope, catalog) {
   return {
-    statements: [["SELECT COUNT(*) AS used FROM ci_deployments", []]],
+    statements: [[`SELECT (${activeCount}) AS used,total FROM ci_registry_usage WHERE singleton=1`,capacityParams(scope,catalog)]],
     result: ([[row]]) => {
-      const used = row.used, remaining = Math.max(0, registryLimit - used);
-      return {used, limit:registryLimit, remaining,
-        state: !remaining ? "full" : remaining <= warningRemaining ? "near_capacity" : "available"};
+      const {used,total} = row, remaining = Math.max(0, registryLimit - used);
+      const storageRemaining = Math.max(0,archiveLimit-total);
+      return {used,limit:registryLimit,remaining,archived:total-used,total,storageLimit:archiveLimit,storageRemaining,
+        state: !storageRemaining ? "storage_full" : !remaining ? "full" :
+          storageRemaining<=archiveWarning ? "storage_near_capacity" : remaining<=warningRemaining ? "near_capacity" : "available"};
     },
   };
 }
@@ -41,7 +52,8 @@ export function registrationPlan(body, scope, catalog) {
   shape(body, ["service", "release", "repository", "commit", "files"]);
   const { service, release, repository, commit } = body;
   requireInput(service === scope.service && repository === scope.repository, "Deployment scope does not match this credential.", 403);
-  requireInput(catalog.releases.includes(release) && typeof commit === "string" && sha.test(commit) &&
+  const eligible = catalog.releases.includes(release);
+  requireInput(typeof release === "string" && releaseLabel.test(release) && typeof commit === "string" && sha.test(commit) &&
     Array.isArray(body.files) && body.files.length >= 1 && body.files.length <= 32, "Invalid release, commit or file manifest.");
   const seen = new Set();
   const files = body.files.map(f => {
@@ -53,11 +65,17 @@ export function registrationPlan(body, scope, catalog) {
   const encoded = JSON.stringify(files);
   return {
     statements: [
-      ["INSERT INTO ci_deployments(service,release,repository,commit_sha,files) SELECT ?,?,?,?,? WHERE (SELECT COUNT(*) FROM ci_deployments)<? ON CONFLICT(service,release) DO NOTHING RETURNING 1", [service,release,repository,commit,encoded,registryLimit]],
+      [`INSERT INTO ci_deployments(service,release,repository,commit_sha,files)
+        SELECT ?,?,?,?,? WHERE ?=1 AND (${usage})<? AND (${activeCount})<?
+        ON CONFLICT(service,release) DO NOTHING RETURNING 1`,
+        [service,release,repository,commit,encoded,eligible?1:0,archiveLimit,...capacityParams(scope,catalog),registryLimit]],
       ["SELECT repository,commit_sha,files FROM ci_deployments WHERE service=? AND release=?", [service,release]],
+      [usage,[]],
     ],
-    result: ([insert, [row]]) => {
-      requireInput(row, "Deployment registry is full.", 429);
+    result: ([insert,[row],[count]]) => {
+      requireInput(row || eligible, "Release is not in the active catalog.", 400);
+      requireInput(row || (count && count.total < archiveLimit), "Deployment history is full. Back up before starting a new workspace.", 429);
+      requireInput(row, "Active deployment registry is full. Rotate the release catalog.", 429);
       requireInput(row.repository === repository && row.commit_sha === commit && row.files === encoded, "Release is already registered with different provenance.", 409);
       return { registered:true, duplicate: !insert.length };
     }

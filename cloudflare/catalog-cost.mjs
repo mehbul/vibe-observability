@@ -7,6 +7,7 @@ import { normalize } from "../src/model.js";
 import { signalPlan } from "../src/signals.js";
 import { capture, captureSuccess } from "../src/sdk.js";
 import { cohortStatements } from "../src/cohort.js";
+import { deployRegistryPlan } from "../src/ci-provenance.js";
 import { migrations } from "../src/store.js";
 
 const miniflare = new Miniflare(
@@ -24,8 +25,9 @@ try {
       new URL("../migrations/" + name, import.meta.url),
       "utf8",
     );
-    // Keep each trigger body in a single prepared statement.
-    const statements = sql.match(
+    // Strip migration line comments before splitting so their semicolons
+    // are not executable delimiters and trigger declarations start at a token.
+    const statements = sql.replace(/^\s*--[^\n]*$/gm,"").match(
       /\s*(?:CREATE TRIGGER[\s\S]*?\nEND;|[^;]+;)/gi,
     );
     await db.batch(statements.map((statement) => db.prepare(statement.trim())));
@@ -153,6 +155,23 @@ try {
       },
     }),
   );
+
+  const scope={service:"checkout-api",repository:"fixture/checkout"};
+  const releases=Array.from({length:128},(_,i)=>"active-"+i);
+  const registry=deployRegistryPlan(scope,{releases});
+  const [[query,bind]]=registry.statements;
+  await db.prepare(`INSERT INTO ci_deployments VALUES(?,'active-0',?,?,'[]')`)
+    .bind(scope.service,scope.repository,"a".repeat(40)).run();
+  const [small]=await db.batch([db.prepare(query).bind(...bind)]);
+  await db.prepare(`WITH RECURSIVE generated(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM generated WHERE i<4000)
+    INSERT INTO ci_deployments SELECT ?,'archive-'||i,?,?,'[]' FROM generated`)
+    .bind(scope.service,scope.repository,"b".repeat(40)).run();
+  const [large]=await db.batch([db.prepare(query).bind(...bind)]);
+  assert.equal(registry.result([large.results]).archived,4000);
+  assert.equal(registry.result([large.results]).state,"storage_near_capacity");
+  assert.equal(large.meta.rows_read,small.meta.rows_read);
+  assert.ok(large.meta.rows_read<=260);
+  console.log(JSON.stringify({registry:{archived:4000,rowsRead:large.meta.rows_read}}));
 } finally {
   await miniflare.dispose();
 }

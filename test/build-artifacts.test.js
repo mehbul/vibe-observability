@@ -46,14 +46,18 @@ test("registry reports headroom and rejects growth at capacity without breaking 
   try {
     const row=i=>({...scope,release:releases[i],commit:"d".repeat(40),files:[{path:"app.mjs",lines:20}]});
     const add=i=>store.execute(registrationPlan(row(i),scope,catalog),true);
-    const current=()=>store.execute(deployRegistryPlan());
-    assert.deepEqual(current(),{used:0,limit:128,remaining:128,state:"available"});
+    const current=()=>store.execute(deployRegistryPlan(scope,catalog));
+    assert.deepEqual(current(),{used:0,limit:128,remaining:128,archived:0,total:0,storageLimit:4096,storageRemaining:4096,state:"available"});
     for(let i=0;i<128;i++) {
       assert.equal(add(i).duplicate,false);
-      if(i===111) assert.deepEqual(current(),{used:112,limit:128,remaining:16,state:"near_capacity"});
+      if(i===111) assert.deepEqual(current(),{used:112,limit:128,remaining:16,archived:0,total:112,storageLimit:4096,storageRemaining:3984,state:"near_capacity"});
     }
     assert.throws(()=>add(128),{status:429});
     assert.equal(add(0).duplicate,true);
-    assert.deepEqual(current(),{used:128,limit:128,remaining:0,state:"full"});
+    const activeQuery=deployRegistryPlan(scope,catalog).statements[0];
+    const details=store.db.prepare("EXPLAIN QUERY PLAN "+activeQuery[0]).all(...activeQuery[1]);
+    assert.ok(details.some(row=>/SEARCH ci_deployments USING PRIMARY KEY/.test(row.detail)));
+    assert.ok(!details.some(row=>/SCAN ci_deployments/.test(row.detail)));
+    assert.deepEqual(current(),{used:128,limit:128,remaining:0,archived:0,total:128,storageLimit:4096,storageRemaining:3968,state:"full"});
   } finally {store.db.close();}
 });

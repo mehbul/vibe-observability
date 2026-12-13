@@ -37,10 +37,10 @@ export async function checkCi({url,read,write,deploy}) {
     const status = async (token) => fetch(url+"/api/v1/incidents",{headers:headers(token)});
     assert.equal((await status(deploy)).status,401);
     assert.deepEqual((await (await status(read)).json()).deploymentRegistry,
-      {used:0,limit:128,remaining:128,state:"available"});
+      {used:0,limit:128,remaining:128,archived:0,total:0,storageLimit:4096,storageRemaining:4096,state:"available"});
     assert.equal((await register(deploy)).status,201);
     assert.deepEqual((await (await status(read)).json()).deploymentRegistry,
-      {used:1,limit:128,remaining:127,state:"available"});
+      {used:1,limit:128,remaining:127,archived:0,total:1,storageLimit:4096,storageRemaining:4095,state:"available"});
     assert.equal((await register(deploy)).status,200);
     assert.equal((await register(deploy,{...manifest,commit:"b".repeat(40)})).status,409);
     assert.equal((await register(deploy,{...manifest,files:[{path,lines:40}]})).status,409);
