@@ -2,6 +2,8 @@
 
 The Node and Cloudflare Workers workspaces can label a failed trace or correlated deployment with a source connection. An operator supplies the release-to-commit map. The workstation matches only retained evidence and lets a reader open the configured GitHub commit or file. The workspace never fetches code or calls GitHub. The public demo uses fictional repository names and displays its mappings as text.
 
+For automatic release registration and actual exception frames, see [CI deploy-to-code provenance](ci-provenance.md). The manual rules below remain available without a deploy credential.
+
 ## Configure the local Node workspace
 
 Copy [the fictional mapping example](../fixtures/sources.json) to `.vibe/sources.json`, restrict it to the workspace operator, and replace the samples with your catalog's registered services, routes and immutable release labels. Set `VIBE_SOURCE_MAP=.vibe/sources.json` in the Node server environment and restart. Use a unique release label per deployed commit and keep prior mappings for as long as that release's telemetry is retained. Updating a mapping also updates its interpretation for retained records. An invalid map stops startup. With no setting, private response and UI shapes stay unchanged.
@@ -21,7 +23,7 @@ Set `VIBE_SOURCE_MAP_JSON` as a Worker secret containing the compact JSON itself
 - **Source unknown** means the operator supplied no commit for the observed release. Successful requests and logs have no source projection in this increment.
 - **Compare deployed revisions** appears on a correlated deployment when both observed release labels map to distinct commits in the same repository. It opens a direct two-commit GitHub diff, not a suspect-commit ranking. No link is shown if either mapping is missing, both commits are identical, or the repositories differ. The pinned agent brief cites the deployment; the redacted bundle still excludes source metadata. [GitHub direct commit comparisons](https://docs.github.com/en/pull-requests/how-tos/commit-changes/comparing-commits)
 
-When enabled, incident detail and `investigate_incident` over read-only MCP include `sources` keyed by each evidence row's `ref`. The agent brief includes these labels and configured locations, so review them before sharing. The redacted bundle excludes repository names, SHAs, source paths, line numbers and links. Intake cannot submit these fields. No source map data is sent to optional model inference or stored in the telemetry database. The frozen Vercel preview has no source mapping.
+When enabled, incident detail and `investigate_incident` over read-only MCP include `sources` keyed by each evidence row's `ref`. The agent brief includes these labels and configured locations, so review them before sharing. The redacted bundle excludes repository names, SHAs, source paths, line numbers and links. Intake cannot submit these fields directly. The opt-in CI flow accepts only a minimized file key and reported line, never a repository, path or link. No source map data is sent to optional model inference or stored in the telemetry database by this manual-map workflow. The frozen Vercel preview has no source mapping.
 
 ## Repeatable fictional benchmarks
 

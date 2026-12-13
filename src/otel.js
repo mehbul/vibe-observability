@@ -11,6 +11,7 @@ import {
   traceKey,
 } from "./model.js";
 import { ingestPlan } from "./queries.js";
+import { pickDimensions, otlpRuntime } from "./dimensions.js";
 import { segmentPlan } from "./waterfall.js";
 import { signalPlan } from "./signals.js";
 
@@ -208,7 +209,18 @@ function projectOtelSpan(resource, record, catalog) {
     "Expected a registered HTTP route, method and status.",
   );
   const status = Number(rawStatus);
+  // Optional resource context cannot invalidate otherwise usable telemetry.
+  // Ignore ambiguous duplicates or types, and never retain arbitrary values.
+  const optional = name => {
+    const matches = resource.attributes.filter(a => a?.key === name);
+    return matches.length === 1 ? matches[0]?.value?.stringValue : undefined;
+  };
+  const dimensions = pickDimensions({
+    region: optional("cloud.region"),
+    runtime: otlpRuntime(optional("process.runtime.name"), optional("process.runtime.version")),
+  });
   const common = {
+    ...(dimensions ? { dimensions } : {}),
     service,
     release,
     route,

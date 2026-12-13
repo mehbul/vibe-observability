@@ -1,3 +1,4 @@
+import { pickDimensions } from "./dimensions.js";
 import { randomUUID } from "node:crypto";
 
 // Pass a trusted endpoint and ingest credential from service configuration.
@@ -13,7 +14,9 @@ export function capture(fields) {
     durationMs,
     spans = [],
     traceId,
+    sourceFrame,
   } = fields;
+  const dimensions = pickDimensions(fields.dimensions);
   if (!Array.isArray(spans) || spans.length > 8)
     throw new Error("Capture at most eight child spans.");
   return {
@@ -27,6 +30,8 @@ export function capture(fields) {
     status,
     release,
     durationMs,
+    ...(sourceFrame ? {sourceFrame: {key:sourceFrame.key,line:sourceFrame.line}} : {}),
+    ...(dimensions ? { dimensions } : {}),
     spans: spans.map(({ stage, outcome, durationMs }) => ({
       stage,
       outcome,
@@ -78,7 +83,9 @@ export function captureSuccess({
   status,
   durationMs,
   occurredAt,
+  dimensions: fields,
 }) {
+  const dimensions = pickDimensions(fields);
   return {
     type: "success",
     eventId: randomUUID(),
@@ -89,6 +96,7 @@ export function captureSuccess({
     method,
     status,
     durationMs,
+    ...(dimensions ? { dimensions } : {}),
   };
 }
 // Send every final minute from one authoritative counter at the service boundary.
@@ -130,3 +138,8 @@ async function post(endpoint, token, path, event) {
     throw new Error("Vibe intake returned HTTP " + response.status);
   return response.json();
 }
+
+// This endpoint requires an environment-specific deploy credential, never an ingest token.
+export const registerCiDeployment = (endpoint, deployToken, manifest) =>
+  post(endpoint, deployToken, "/api/v1/ci/deployments", manifest);
+export { captureSourceFrame } from "./source-frame.js";

@@ -19,6 +19,8 @@ export const migrations = [
   "009-release-traffic.sql",
   "010-ownership.sql",
   "011-regression-alerts.sql",
+  "012-ci-provenance.sql",
+  "013-sample-dimensions.sql",
 ];
 
 export class Store {
@@ -26,6 +28,7 @@ export class Store {
     path,
     {
       catalog,
+      deploy,
       environment,
       days = 7,
       daily = 10000,
@@ -33,7 +36,7 @@ export class Store {
       clock = Date.now,
     } = {},
   ) {
-    Object.assign(this, { catalog, days, daily, capacity, clock });
+    Object.assign(this, { catalog, deploy:deploy ? {service:deploy.service,repository:deploy.repository} : null, days, daily, capacity, clock });
     this.db = new DatabaseSync(path);
     try {
       this.db.exec(

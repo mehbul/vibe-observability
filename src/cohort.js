@@ -1,3 +1,5 @@
+import { sampleBreakdowns } from "./dimensions.js";
+
 const windowMs = 3_600_000;
 const cap = 8;
 const minimum = 3;
@@ -11,7 +13,7 @@ export function cohortStatements(id, after) {
   return [
     [
       `${anchor}
-      SELECT f.status,f.duration,f.occurred
+      SELECT f.status,f.duration,f.occurred,f.region,f.runtime
       FROM events AS f INDEXED BY incident_release_time
       WHERE (f.incident,f.release)=(SELECT incident,release FROM latest)
         AND f.occurred BETWEEN (SELECT lower FROM latest) AND (SELECT upper FROM latest)
@@ -20,7 +22,7 @@ export function cohortStatements(id, after) {
     ],
     [
       `${anchor}
-      SELECT s.type,s.service,s.release,s.route,s.method,s.status,s.duration,s.occurred
+      SELECT s.type,s.service,s.release,s.route,s.method,s.status,s.duration,s.occurred,s.region,s.runtime
       FROM signals AS s INDEXED BY success_context
       WHERE s.type='success'
         AND (s.service,s.release,s.route,s.method)=(SELECT service,release,route,method FROM latest)
@@ -65,6 +67,7 @@ export function compareCohorts(latest, after, failures, successes) {
     state: comparable ? "compared" : "insufficient",
     failed,
     healthy,
+    breakdowns: sampleBreakdowns(failures, successes, cap, minimum),
     ...(comparable
       ? {
           medianMs: {

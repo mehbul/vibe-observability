@@ -76,7 +76,8 @@ export async function githubTriage(detail, sourceMap, sources, execute) {
   const event = detail.events[0], src = sources?.find(s => s.ref === event.ref);
   if (!src?.repository || !sourceMap) return {};
   const entry = mappedEntry(sourceMap, event);
-  const match = findOwners(entry?.owners, src.location?.path);
+  if (!entry || entry.repository.toLowerCase() !== src.repository.toLowerCase() || entry.commit !== src.commit) return {};
+  const match = findOwners(entry.owners, src.location?.path);
   const [stored] = sourceMap.fictional ? [] : await execute({
     statements: [["SELECT revision,repository,number FROM incident_issue WHERE incident=?", [detail.id]]],
     result: ([rows]) => rows,

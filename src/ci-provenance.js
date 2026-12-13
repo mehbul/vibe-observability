@@ -1,0 +1,92 @@
+import { credentials, writer } from "./access.js";
+import { hash, requireInput, shape } from "./model.js";
+import { sourceConnections } from "./source-map-core.js";
+
+const repo = /^[a-z0-9][a-z0-9-]{0,38}\/[a-z0-9_][a-z0-9_.-]{0,99}$/i;
+export const sha = /^(?!0{40}$)[0-9a-f]{40}$/;
+export function allowedFile(path) {
+  return typeof path === "string" && path.length <= 192 && /\.(?:[cm]?js|[cm]?ts|jsx|tsx)$/.test(path)
+    && path.split("/").every(p => /^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,63}$/.test(p) && p !== "node_modules");
+}
+export const frameKey = (service, release, commit, path) => hash(JSON.stringify(["vibe.frame.v1", service, release, commit, path]));
+export const frameSlot = Symbol("private registered frame");
+export function deployConfig(env, catalog) {
+  const { VIBE_DEPLOY_TOKEN: token, VIBE_DEPLOY_SERVICE: service, VIBE_DEPLOY_REPOSITORY: repository } = env;
+  if ([token, service, repository].every(x => x === undefined)) return null;
+  if (typeof token !== "string" || !/^[!-~]{32,256}$/.test(token) || token === env.VIBE_OPERATOR_TOKEN ||
+      typeof repository !== "string" || !repo.test(repository) || !catalog.services.includes(service))
+    throw new Error("Set a distinct deploy credential, a catalog service and a GitHub owner/repository for CI registration.");
+  credentials(env.VIBE_READ_TOKEN, env.VIBE_INGEST_TOKEN, token);
+  return { token, service, repository };
+}
+export function deployAccess(config, auth, browserRequest) {
+  requireInput(config && !browserRequest, "Server-side CI registration is not enabled for this request.", 403);
+  writer(auth, config.token, "Deploy");
+}
+export function registrationPlan(body, scope, catalog) {
+  shape(body, ["service", "release", "repository", "commit", "files"]);
+  const { service, release, repository, commit } = body;
+  requireInput(service === scope.service && repository === scope.repository, "Deployment scope does not match this credential.", 403);
+  requireInput(catalog.releases.includes(release) && typeof commit === "string" && sha.test(commit) &&
+    Array.isArray(body.files) && body.files.length >= 1 && body.files.length <= 32, "Invalid release, commit or file manifest.");
+  const seen = new Set();
+  const files = body.files.map(f => {
+    shape(f, ["path", "lines"]);
+    requireInput(allowedFile(f.path) && !seen.has(f.path) && Number.isSafeInteger(f.lines) && f.lines > 0 && f.lines <= 999999, "Invalid manifest file.");
+    seen.add(f.path);
+    return { key: frameKey(service, release, commit, f.path), path: f.path, lines: f.lines };
+  }).sort((a,b) => a.path < b.path ? -1 : 1);
+  const encoded = JSON.stringify(files);
+  return {
+    statements: [
+      ["INSERT INTO ci_deployments(service,release,repository,commit_sha,files) SELECT ?,?,?,?,? WHERE (SELECT COUNT(*) FROM ci_deployments)<128 ON CONFLICT(service,release) DO NOTHING RETURNING 1", [service,release,repository,commit,encoded]],
+      ["SELECT repository,commit_sha,files FROM ci_deployments WHERE service=? AND release=?", [service,release]],
+    ],
+    result: ([insert, [row]]) => {
+      requireInput(row, "Deployment registry is full.", 429);
+      requireInput(row.repository === repository && row.commit_sha === commit && row.files === encoded, "Release is already registered with different provenance.", 409);
+      return { registered:true, duplicate: !insert.length };
+    }
+  };
+}
+
+// Resolve within the current environment and the configured CI trust scope only.
+// A separately authenticated operator mapping never silently overrules a conflict.
+export async function incidentSources(detail, sourceMap, scope, execute) {
+  const manual = sourceConnections(detail, sourceMap);
+  if (!scope) return manual;
+  const items = [...detail.events, ...detail.context.filter(v => v.type === "deployment")];
+  const labels = [...new Set(items.filter(v => v.service === scope.service).flatMap(v => v.type === "deployment" ? [v.release, v.previousRelease] : [v.release]))];
+  if (!labels.length) return manual;
+  const rows = await execute({
+    statements: [["SELECT release,repository,commit_sha,files FROM ci_deployments WHERE service=? AND repository=? AND release IN ("+labels.map(()=>"?").join(",")+")", [scope.service,scope.repository,...labels]]],
+    result: ([r]) => r
+  });
+  const matches = new Map(rows.map(r => [r.release, r]));
+  const prior = (item, label) => sourceMap?.mapped.get(JSON.stringify([item.service,label]));
+  const conflict = (registered, fallback) => fallback && (fallback.repository.toLowerCase() !== registered.repository.toLowerCase() || fallback.commit !== registered.commit_sha);
+  return { sources: items.map((item, i) => {
+    const unknown = {ref:item.ref,status:"unknown"};
+    const row = item.service === scope.service ? matches.get(item.release) : null;
+    if (!row) return manual.sources?.[i] ?? unknown;
+    if (conflict(row, prior(item,item.release))) return {...unknown,reason:"conflicting_provenance"};
+    const {repository, commit_sha:commit} = row;
+    const base = "https://github.com/"+repository;
+    let location;
+    const value = item[frameSlot];
+    if (value) {
+      const [index,line] = value.split(":").map(Number);
+      const file = JSON.parse(row.files)[index];
+      if (file && Number.isSafeInteger(line) && line > 0 && line <= file.lines) location={path:file.path,line};
+    }
+    const previous = item.type === "deployment" && matches.get(item.previousRelease);
+    const previousMap = item.type === "deployment" && prior(item,item.previousRelease);
+    const from = previous ? (!conflict(previous,previousMap) && previous.commit_sha) :
+      previousMap?.repository?.toLowerCase() === repository.toLowerCase() && previousMap.commit;
+    return {ref:item.ref, status:location ? "reported_ci_frame" : "registered_commit", repository, commit,
+      href: location ? base+"/blob/"+commit+"/"+location.path+"#L"+location.line : base+"/commit/"+commit,
+      ...(location ? {location} : {}),
+      ...(from && from !== commit ? {releaseDiff:{previousRelease:item.previousRelease,release:item.release,previousCommit:from,href:base+"/compare/"+from+".."+commit}} : {})
+    };
+  }) };
+}

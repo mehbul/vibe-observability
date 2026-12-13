@@ -27,7 +27,7 @@ function portNumber(port) {
     throw new Error("Supply two distinct localhost ports.");
   return Number(port);
 }
-async function probe(spec, port, expected) {
+async function probe(spec, port, expected, revision) {
   try {
     const response = await new Promise((resolve, reject) => {
       const req = request({
@@ -42,7 +42,8 @@ async function probe(spec, port, expected) {
       req.once("error", reject);
       req.end();
     });
-    if ((response.statusCode >= 300 && response.statusCode < 400) ||
+    if ((revision && response.headers["x-vibe-local-revision"] !== revision) ||
+        (response.statusCode >= 300 && response.statusCode < 400) ||
         !/^application\/json(?:\s*;|$)/i.test(response.headers["content-type"] ?? "")) {
       response.destroy();
       return "unverified";
@@ -67,21 +68,21 @@ async function probe(spec, port, expected) {
     return "unverified";
   }
 }
-export async function verifyFix(spec, bad, candidate) {
+export async function verifyFix(spec, bad, candidate, revisions = {}) {
   validate(spec);
   const base = portNumber(bad), changed = portNumber(candidate);
   if (base === changed) throw new Error("Supply two distinct localhost ports.");
-  const before = await probe(spec, base, spec.reproduces);
+  const before = await probe(spec, base, spec.reproduces, revisions.bad);
   if (before !== "matched")
     return { state: "unverified", baseline: before, candidate: "not_run" };
-  const after = await probe(spec, changed, spec.fixed);
+  const after = await probe(spec, changed, spec.fixed, revisions.candidate);
   return {
     state: after === "matched" ? "passed" : after === "different" ? "failed" : "unverified",
     baseline: before,
     candidate: after,
   };
 }
-function readSpec(path) {
+export function readSpec(path) {
   const fd = openSync(path, constants.O_RDONLY | constants.O_NONBLOCK);
   try {
     if (!fstatSync(fd).isFile()) throw new Error("Use a regular case file.");

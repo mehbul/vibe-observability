@@ -1,3 +1,4 @@
+import { pickDimensions, validDimensions } from "./dimensions.js";
 import { createHash } from "node:crypto";
 import { investigate } from "../public/investigation.js";
 export { investigate };
@@ -75,6 +76,11 @@ export function identity(value, catalog, now, days) {
   );
   return { id: hash(value.eventId.toLowerCase()), occurred };
 }
+export function readDimensions(value) {
+  if (!Object.hasOwn(value, "dimensions")) return null;
+  requireInput(validDimensions(value.dimensions), "Expected only recognized region or runtime buckets.");
+  return pickDimensions(value.dimensions);
+}
 export function normalize(value, catalog, now, days) {
   shape(value, [
     "eventId",
@@ -88,7 +94,9 @@ export function normalize(value, catalog, now, days) {
     "status",
     "durationMs",
     "spans",
+    ...(Object.hasOwn(value ?? {}, "dimensions") ? ["dimensions"] : []),
   ]);
+  const dimensions = readDimensions(value);
   const { id, occurred } = identity(value, catalog, now, days);
   const trace = traceKey(value.traceId);
   requireInput(
@@ -147,6 +155,7 @@ export function normalize(value, catalog, now, days) {
     duration,
     spans: JSON.stringify(spans),
     occurred,
+    ...(dimensions ? { dimensions } : {}),
   };
 }
 

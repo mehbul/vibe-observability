@@ -6,6 +6,7 @@ import {
   logCodes,
   methods,
   requireInput,
+  readDimensions,
   severities,
   shape,
   stages,
@@ -26,7 +27,7 @@ export function signalPlan(value, options, now, graph = null) {
     ...{
       log: ["traceId", "stage", "severity", "code"],
       deployment: ["previousRelease"],
-      success: ["route", "method", "status", "durationMs"],
+      success: ["route", "method", "status", "durationMs", ...(Object.hasOwn(value,"dimensions") ? ["dimensions"] : [])],
     }[type],
   ]);
   const { id, occurred } = identity(value, options.catalog, now, options.days);
@@ -86,14 +87,15 @@ export function signalPlan(value, options, now, graph = null) {
     duration,
     occurred,
   ];
-  const legacy = hash(JSON.stringify(fields));
+  const dimensions = readDimensions(value);
+  const legacy = hash(JSON.stringify(dimensions ? [...fields, dimensions] : fields));
   const digest = graph ? hash(JSON.stringify([legacy, graph])) : legacy;
   if (graph) fields[4] = graph.trace;
   return {
     statements: [
       [
-        `INSERT INTO signals(id,type,service,release,trace,stage,severity,code,previous_release,route,method,status,duration,occurred,received,digest,span_key,parent_key,start_us,end_us)
-        SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?
+        `INSERT INTO signals(id,type,service,release,trace,stage,severity,code,previous_release,route,method,status,duration,occurred,received,digest,span_key,parent_key,start_us,end_us,region,runtime)
+        SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?
         WHERE (SELECT used FROM storage_meter WHERE id=1) < ?
           AND COALESCE((SELECT used FROM intake_budget WHERE bucket=?),0) < ?
         ON CONFLICT(id) DO NOTHING RETURNING id`,
@@ -101,6 +103,7 @@ export function signalPlan(value, options, now, graph = null) {
           ...fields,
           now,
           digest, graph?.span ?? null, graph?.parent ?? null, graph?.start ?? null, graph?.end ?? null,
+          dimensions?.region ?? null, dimensions?.runtime ?? null,
           options.capacity,
           Math.floor(now / day),
           options.daily,
@@ -154,6 +157,11 @@ export function correlate(logs, deployments, successes, latest) {
   const context = logs.map((s, i) => ({ ...s, ref: "L" + (i + 1) }));
   if (deployments[0]?.release === latest.release)
     context.push({ ...deployments[0], ref: "D1" });
-  if (successes.length) context.push({ ...successes[0], ref: "S1" });
+  if (successes.length) {
+    // Dimension buckets belong only in the bounded comparison, never in the
+    // nearest-success timeline, offline fixture or local-model prompt.
+    const { region, runtime, ...success } = successes[0];
+    context.push({ ...success, ref: "S1" });
+  }
   return context;
 }

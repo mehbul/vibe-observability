@@ -251,6 +251,29 @@ def live(browser, folder):
         brief = page.get_by_role("textbox", name="Agent brief preview").input_value()
         assert "gateway-client.ts:84" in brief and "[E1]" in brief
         page.keyboard.press("Escape")
+        proof = page.get_by_role("region", name="Verify a fix locally")
+        with page.expect_download() as requested:
+            proof.get_by_role("button", name="Download fix request").click()
+        request_path = Path(folder, "proof-request.json")
+        requested.value.save_as(request_path)
+        request = json.loads(request_path.read_text())
+        assert request["case"] is None and request["binding"]["badRevision"] == mapping[0]["commit"]
+        report = {"type":"vibe-local-fix-report/v1","binding":request["binding"],"candidateRevision":"a"*40,
+                  "caseSha256":"c"*64,"state":"passed","baseline":"matched","candidate":"matched"}
+        field = proof.get_by_label("Attach local fix result")
+        def attach(value):
+            field.set_input_files({"name":"report.json","mimeType":"application/json","buffer":json.dumps(value).encode()})
+        attach(report)
+        expect(proof.get_by_role("status")).to_contain_text("Passed: operator-supplied")
+        audit(page, "incident-local fix attachment")
+        page.get_by_role("button", name="Preview agent brief").click()
+        expect(page.get_by_role("textbox", name="Agent brief preview")).to_have_value(re.compile("Result: passed"))
+        page.keyboard.press("Escape")
+        attach({**report,"binding":{**report["binding"],"evidenceVersion":"d"*64}})
+        expect(proof.get_by_role("status")).to_contain_text("invalid or belongs to another")
+        page.get_by_role("button",name="Preview agent brief").click()
+        assert "Result: passed" not in page.get_by_role("textbox",name="Agent brief preview").input_value()
+        page.keyboard.press("Escape")
         subprocess.run(["npm", "run", "private:otel-sample"], cwd=checkout, check=True,
                        capture_output=True, env={**env, "PORT": url.rsplit(":", 1)[1]})
         page.get_by_role("button", name="Refresh").click()

@@ -1,3 +1,4 @@
+import { deployConfig, deployAccess, registrationPlan, incidentSources } from "./ci-provenance.js";
 import { editIssue, githubTriage } from "./ownership.js";
 import {
   evidenceVersion,
@@ -29,7 +30,7 @@ import {
 } from "./environments.js";
 import { Store } from "./store.js";
 import { seed } from "./demo.js";
-import { loadSourceMap, sourceConnections } from "./source-map.js";
+import { loadSourceMap } from "./source-map.js";
 import { InputError, makeBundle, requireInput } from "./model.js";
 
 const assets = new Map([
@@ -79,6 +80,7 @@ export function config(env, demo) {
     read,
     write,
     operatorToken,
+    deploy: demo ? null : deployConfig(env, catalog),
     path: demo ? ":memory:" : resolve(env.VIBE_DB ?? ".vibe/events.sqlite"),
     days: numeric(env.VIBE_RETENTION_DAYS, 7, 1, 90),
     daily: numeric(env.VIBE_DAILY_LIMIT, 10000, 1, 100000),
@@ -194,6 +196,11 @@ function makeWorkspace(options) {
               : store.ingest(value);
         return json(result.duplicate ? 200 : 201, result);
       }
+      if (req.method === "POST" && route === "/api/v1/ci/deployments") {
+        deployAccess(options.deploy, req.headers.authorization ?? "", Boolean(req.headers.origin || req.headers["sec-fetch-site"]));
+        const registration = store.execute(registrationPlan(await payload(req), options.deploy, options.catalog), true);
+        return json(registration.duplicate ? 200 : 201, registration);
+      }
       const action =
         req.method === "POST" &&
         /^\/api\/v1\/incidents\/([a-f0-9]{24})\/(status|issue)$/.exec(route);
@@ -288,7 +295,7 @@ function makeWorkspace(options) {
           );
           return json(200, makeBundle(detail.events, detail.context));
         }
-        const snapshot = { ...detail, ...sourceConnections(detail, sourceMap) };
+        const snapshot = { ...detail, ...await incidentSources(detail, sourceMap, options.deploy, plan => store.execute(plan)) };
         const version = pinEvidence(snapshot, pinKey);
         const expected = req.headers["vibe-evidence-version"];
         if (expected !== undefined) {
@@ -357,8 +364,8 @@ export function makeServer(options) {
       throw new Error("Scoped environments require separate private SQLite files.");
     credentials(options.read, options.write, options.operatorToken);
     credentials(staging.read, staging.write, staging.operatorToken);
-    assertScopeTokens(options.read, options.write, options.operatorToken,
-      staging.read, staging.write, staging.operatorToken);
+    assertScopeTokens(options.read, options.write, options.operatorToken, options.deploy?.token,
+      staging.read, staging.write, staging.operatorToken, staging.deploy?.token);
     const primary = diskIdentity(options.path), stage = diskIdentity(staging.path);
     if ([primary.file, stage.file].some((file) => /-(wal|shm|journal)$/.test(file)))
       throw new Error("Use SQLite filenames distinct from journal sidecars.");

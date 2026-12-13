@@ -1,6 +1,7 @@
+import { deployConfig, deployAccess, registrationPlan, incidentSources } from "../src/ci-provenance.js";
 import { editIssue, githubTriage } from "../src/ownership.js";
 import { isOtlp, otlpPlan, otlpError } from "../src/otel.js";
-import { parseSourceMap, sourceConnections } from "../src/source-map-core.js";
+import { parseSourceMap } from "../src/source-map-core.js";
 import { pinEvidence, validEvidenceVersion } from "../src/evidence-pin.js";
 import { trafficPlan } from "../src/release-traffic.js";
 import { signalPlan } from "../src/signals.js";
@@ -44,18 +45,23 @@ function workerScopes(env) {
     VIBE_READ_TOKEN: env.VIBE_STAGING_READ_TOKEN,
     VIBE_INGEST_TOKEN: env.VIBE_STAGING_INGEST_TOKEN,
     VIBE_OPERATOR_TOKEN: env.VIBE_STAGING_OPERATOR_TOKEN,
+    VIBE_DEPLOY_TOKEN: env.VIBE_STAGING_DEPLOY_TOKEN,
+    VIBE_DEPLOY_SERVICE: env.VIBE_STAGING_DEPLOY_SERVICE,
+    VIBE_DEPLOY_REPOSITORY: env.VIBE_STAGING_DEPLOY_REPOSITORY,
     VIBE_DAILY_LIMIT: env.VIBE_STAGING_DAILY_LIMIT,
     VIBE_SOURCE_MAP_JSON: env.VIBE_STAGING_SOURCE_MAP_JSON,
   };
   const enabled = Object.entries(stage).some(([key, value]) =>
     key !== "ASSETS" && value !== undefined);
   credentials(env.VIBE_READ_TOKEN, env.VIBE_INGEST_TOKEN, env.VIBE_OPERATOR_TOKEN);
+  deployConfig(env, catalog);
   if (!enabled) return null;
+  deployConfig(stage, catalog);
   if (!stage.DB || !env.DB || stage.DB === env.DB)
     throw new Error("Scoped environments require separate D1 bindings.");
   credentials(stage.VIBE_READ_TOKEN, stage.VIBE_INGEST_TOKEN, stage.VIBE_OPERATOR_TOKEN);
-  assertScopeTokens(env.VIBE_READ_TOKEN, env.VIBE_INGEST_TOKEN, env.VIBE_OPERATOR_TOKEN,
-    stage.VIBE_READ_TOKEN, stage.VIBE_INGEST_TOKEN, stage.VIBE_OPERATOR_TOKEN);
+  assertScopeTokens(env.VIBE_READ_TOKEN, env.VIBE_INGEST_TOKEN, env.VIBE_OPERATOR_TOKEN, env.VIBE_DEPLOY_TOKEN,
+    stage.VIBE_READ_TOKEN, stage.VIBE_INGEST_TOKEN, stage.VIBE_OPERATOR_TOKEN, stage.VIBE_DEPLOY_TOKEN);
   return stage;
 }
 
@@ -136,7 +142,8 @@ export default {
       if (url.search && path !== "/api/v1/incidents")
         throw new InputError("Resource unavailable.", 404);
       if (environment === "staging") env = stage;
-      const options = workspaceOptions(env);
+      const deploy = deployConfig(env, catalog);
+      const options = { ...workspaceOptions(env), deploy };
       const auth = req.headers.get("authorization") ?? "";
       if (
         req.method === "POST" &&
@@ -163,6 +170,12 @@ export default {
           ),
         );
         return json(result, result.duplicate ? 200 : 201);
+      }
+      if (req.method === "POST" && path === "/api/v1/ci/deployments") {
+        deployAccess(deploy, auth, req.headers.has("origin") || req.headers.has("sec-fetch-site"));
+        await verifyDbScope(env.DB, environment);
+        const registration = await run(env.DB, registrationPlan(await parseEvent(req), deploy, catalog));
+        return json(registration, registration.duplicate ? 200 : 201);
       }
       const action =
         req.method === "POST" &&
@@ -233,7 +246,7 @@ export default {
           "Content-Disposition": 'attachment; filename="vibe-fixture.json"',
         });
       const sourceMap = workerSourceMap(env.VIBE_SOURCE_MAP_JSON);
-      const snapshot = { ...detail, ...sourceConnections(detail, sourceMap) };
+      const snapshot = { ...detail, ...await incidentSources(detail, sourceMap, deploy, plan => run(env.DB, plan)) };
       const version = pinEvidence(snapshot, env.VIBE_READ_TOKEN);
       const expected = req.headers.get("vibe-evidence-version");
       if (expected !== null) {

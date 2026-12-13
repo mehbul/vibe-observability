@@ -63,6 +63,7 @@ def main():
                          "kind":"timeout", "service":"checkout-api", "method":"POST", "route":"/checkout",
                          "status":504, "release":"v2.9.0", "durationMs":2050,
                          "spans":[{"stage":"upstream","durationMs":2000,"outcome":"error"}]}
+                event["dimensions"] = {"region":"us-east-1","runtime":"node-24"}
                 auth={"Authorization":"Bearer "+write}
                 assert api.post(path,data=event,headers={"Authorization":"Bearer "+read}).status == 401
                 deployed = (datetime.fromisoformat(event["occurredAt"]) - timedelta(minutes=7))
@@ -78,11 +79,13 @@ def main():
                 assert api.get("/style.css",headers=auth).status == 401
                 reader = {"Authorization":"Bearer "+read}
                 success = {key:event[key] for key in ("service", "release", "route", "method", "occurredAt")}
+                success["dimensions"] = {"region":"eu-west-1","runtime":"node-22"}
                 success.update(type="success",eventId=str(uuid.uuid4()),status=200,durationMs=250)
                 assert api.post("/api/v1/signals",data=success,headers=auth).status == 201
                 detail_path = "/api/v1/incidents/" + first.json()["incident"]
                 initial = api.get(detail_path, headers=reader).json()
                 assert initial["comparison"]["state"] == "insufficient"
+                assert initial["comparison"]["breakdowns"][0]["values"] == []
                 assert initial["releaseBaseline"]["state"] == "insufficient"
                 assert initial["sources"][0]["status"] == "exact_mapping"
                 assert initial["sources"][0]["href"].endswith("/src/payments/gateway-client.ts#L84")
@@ -129,6 +132,12 @@ def main():
                 bundle = api.get(detail_path + "/bundle", headers=reader).text()
                 for private in ("sources", "evidenceVersion", "shop-checkout", "gateway-client", "releaseDiff", "51b1c5b4", "releaseBaseline"):
                     assert private not in bundle
+                region, runtime = snapshot["comparison"]["breakdowns"]
+                assert region["state"] == runtime["state"] == "compared"
+                assert region["coverage"]["failed"] == {"labeled":3,"total":3,"missing":0}
+                assert {v["value"]:(v["failed"], v["healthy"]) for v in region["values"]} == {"us-east-1":(3,0), "eu-west-1":(0,3)}
+                assert runtime["values"][1]["refs"]["failed"] == ["F1","F2","F3"]
+                assert all(v not in bundle for v in ("us-east-1", "node-22", "dimensions", "breakdowns"))
                 assert snapshot["releaseTraffic"]["before"]["errorRate"] == 0.01
                 assert snapshot["releaseTraffic"]["after"]["errorRate"] == 0.1
                 assert snapshot["releaseTraffic"]["before"]["requests"] == 500
@@ -145,6 +154,9 @@ def main():
                 expect(page.locator("#total")).to_have_text("3")
                 cohort = page.get_by_role("region", name="Healthy vs. failing requests")
                 expect(cohort).to_contain_text("Median 2150 ms")
+                cohort.get_by_text("Compare region and runtime version", exact=True).click()
+                expect(cohort).to_contain_text("us-east-1: 3 failed [F1, F2, F3] · 0 successful")
+                expect(cohort).to_contain_text("Labeled samples: 3/3 failed · 3/3 successful.")
                 cohort.get_by_text("Inspect successful samples", exact=True).click()
                 expect(cohort.get_by_text("S3 ·", exact=False)).to_contain_text("350 ms")
                 page.get_by_role("link",name="Show evidence E1",exact=True).first.click()
@@ -164,6 +176,7 @@ def main():
                     re.compile(r"Deployment diff \[D1\]"))
                 expect(page.get_by_role("textbox",name="Agent brief preview")).to_have_value(
                     re.compile(r"Before and after deployment \[D1\]"))
+                expect(page.get_by_role("textbox",name="Agent brief preview")).to_have_value(re.compile(r"node-22: 0 failed · 3 successful"))
                 page.keyboard.press("Escape")
                 with page.expect_download() as download:
                     page.get_by_role("button",name="Export redacted bundle").click()
@@ -257,3 +270,5 @@ if __name__ == "__main__":
         check_scopes()
         from regression_alert_browser import check as check_alerts
         check_alerts()
+        from worker_ci_provenance import main as check_provenance
+        check_provenance()

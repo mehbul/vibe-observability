@@ -1,0 +1,79 @@
+// The same real Git checkout, real thrown exception and HTTP contract run on Node and local D1.
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+import { buildManifest } from "../scripts/ci-deployment.js";
+import { capture, captureSourceFrame, send } from "../src/sdk.js";
+
+export async function checkCi({url,read,write,deploy}) {
+  const root = mkdtempSync(join(tmpdir(),"vibe-ci-app-"));
+  try {
+    const git = (...args) => execFileSync("git",["-C",root,...args],{encoding:"utf8",stdio:["ignore","pipe","pipe"]}).trim();
+    git("init","--quiet");
+    const path = "src/checkout.mjs";
+    mkdirSync(join(root,"src"));
+    writeFileSync(join(root,path),'export function checkout() {\n  throw new Error("synthetic-private-message");\n}\n');
+    git("add","--",path); git("-c","user.name=Fixture","-c","user.email=fixture@example.invalid","-c","commit.gpgsign=false","commit","-qm","Synthetic checkout");
+    const revision = git("rev-parse","HEAD");
+    const repository = "sample-vibe/checkout-fixture", service="checkout-api", release="v2.9.0";
+    const settings = {checkout:root, repository, commit:revision, service, release, paths:[path]};
+    const manifest = buildManifest(settings);
+    assert.deepEqual(manifest.files,[{path,lines:3}]);
+    assert.throws(()=>buildManifest({...settings,commit:"a".repeat(40)}),/HEAD/);
+    assert.throws(()=>buildManifest({...settings,paths:["src/not-tracked.js"]}),/tracked blob/);
+    const headers=token=>({authorization:"Bearer "+token});
+    const post=(path,token,body,extra={})=>fetch(url+path,{method:"POST",headers:{...headers(token),"content-type":"application/json",...extra},body:JSON.stringify(body)});
+    const register=(token,body=manifest,extra)=>post("/api/v1/ci/deployments",token,body,extra);
+    for (const wrong of [read,write,"not-authorized"]) assert.equal((await register(wrong)).status,401);
+    assert.equal((await register(deploy,manifest,{origin:"http://localhost"})).status,403);
+    assert.equal((await register(deploy,{...manifest,service:"search-api"})).status,403);
+    assert.equal((await register(deploy,{...manifest,repository:"other/project"})).status,403);
+    assert.equal((await register(deploy,{...manifest,files:[{path:"../private.js",lines:4}]})).status,400);
+    assert.equal((await register(deploy,{...manifest,files:[{path:"node_modules/pkg/index.js",lines:4}]})).status,400);
+    assert.equal((await register(deploy,{...manifest,release:"unregistered"})).status,400);
+    assert.equal((await register(deploy)).status,201);
+    assert.equal((await register(deploy)).status,200);
+    assert.equal((await register(deploy,{...manifest,commit:"b".repeat(40)})).status,409);
+    assert.equal((await register(deploy,{...manifest,files:[{path,lines:40}]})).status,409);
+    const app=await import(pathToFileURL(join(root,path)));
+    let error; try { app.checkout(); } catch (err) { error=err; }
+    const scope={root,service,release,commit:revision};
+    const frame=captureSourceFrame(error,scope);
+    assert.deepEqual(Object.keys(frame),["key","line"]);assert.equal(frame.line,2);
+    assert.equal(captureSourceFrame(error,{...scope,root:join(root,"unrelated")}),null);
+    assert.equal(captureSourceFrame({stack:error.stack},scope),null);
+    const data={service,release,method:"POST",route:"/checkout",status:502,kind:"http_error",durationMs:4};
+    const event=capture({...data,sourceFrame:frame});
+    assert.equal((await post("/api/v1/events",deploy,event)).status,401);
+    assert.equal((await post("/api/v1/events",write,{...event,sourceFrame:{path,line:2}})).status,400);
+    const first=await send(url,write,event);
+    assert.equal((await send(url,write,event)).duplicate,true);
+    const route="/api/v1/incidents/"+first.incident;
+    const get=async(path=route,extra={})=>fetch(url+path,{headers:{...headers(read),...extra}});
+    const detail=await (await get()).json();
+    const [source]=detail.sources;
+    assert.equal(source.status,"reported_ci_frame");
+    assert.equal(source.href,`https://github.com/${repository}/blob/${revision}/${path}#L2`);
+    assert.deepEqual(source.location,{path,line:2});
+    const text=JSON.stringify(detail);
+    for(const secret of [error.message,root,frame.key,'"ci_frame":','"sourceFrame":']) assert.ok(!text.includes(secret),secret);
+    const exportText=await (await get(route+"/bundle")).text();
+    for(const secret of [root,path,revision,repository,frame.key,error.message]) assert.ok(!exportText.includes(secret),secret);
+    let offset=0;
+    for (const candidate of [captureSourceFrame(error,{...scope,commit:"a".repeat(40)}),{...frame,line:500},null]) {
+      const fresh=capture({...data,sourceFrame:candidate}); fresh.occurredAt=new Date(Date.parse(event.occurredAt)+100*(++offset)).toISOString();
+      await send(url,write,fresh);
+      const [source]=(await (await get()).json()).sources;
+      assert.equal(source.status,"registered_commit");
+      assert.ok(!source.location);assert.equal(source.href,`https://github.com/${repository}/commit/${revision}`);
+    }
+    assert.equal((await get(route,{"Vibe-Evidence-Version":detail.evidenceVersion})).status,409);
+    const unknown=capture({...data,release:"v2.8.0",sourceFrame:frame}); unknown.occurredAt=new Date(Date.parse(event.occurredAt)+1000).toISOString();
+    await send(url,write,unknown);
+    assert.deepEqual((await (await get()).json()).sources[0],{ref:"E1",status:"unknown"});
+    return {revision,path,incident:first.incident};
+  } finally { rmSync(root,{recursive:true,force:true}); }
+}

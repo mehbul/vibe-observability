@@ -1,0 +1,63 @@
+# From a deployed Git revision to a reported exception line
+
+Opt in to recording an immutable release manifest after a **successful deployment**. An instrumented Node service can then report the first V8 stack frame of an actual exception without sending its message, stack, absolute path or arbitrary file URL. Vibe links to a line only if the reported file key matches a file in that release manifest and its line is in range. No GitHub account, API call, source fetch or AI provider is needed by the workspace.
+
+## 1. Set one narrow deployment identity
+
+On the private Node workspace or local Worker, configure:
+
+| Setting | Value |
+| --- | --- |
+| `VIBE_DEPLOY_SERVICE` | One existing catalog service, e.g. `checkout-api` |
+| `VIBE_DEPLOY_REPOSITORY` | Trusted GitHub `owner/repository`, e.g. `example/checkout` |
+| `VIBE_DEPLOY_TOKEN` | A separately generated 32–256 character secret shared **only** with the trusted release job |
+
+For staging use separate `VIBE_STAGING_DEPLOY_*` settings, a different token, the staging DB and the endpoint ending in `/env/staging/`. The deploy bearer cannot read incidents, ingest failures, resolve issues or update a registration. Readers, ingest clients and incident operators cannot register a deployment. No credential is enabled by default; do not share any credentials between roles or environments. Node applies migration 012 on startup; for a disposable Wrangler workspace first apply the checked-in migrations with **local** D1. No production workflow, hosted secret or environment is created by this feature.
+
+## 2. Register the revision that was actually shipped
+
+Use a trusted checkout of the **application** at the deployed revision. Select up to 32 JS/TS sources (including emitted JS if it is tracked and shipped unchanged). The helper reads these exact Git blobs, not uncommitted working files. It rejects non-regular blob entries, dependency paths, unexpected extensions, oversized or binary files, and a different checkout HEAD. Application releases must already exist in the environment's catalog. Use immutable release labels.
+
+Optional snippet for a **protected, successful** GitHub Actions release job; not a workflow to run on pull requests. The runner must be able to reach the configured workspace privately. Keep the Vibe helper on a trusted, pinned local checkout, not in code controlled by a pull request. The job itself must establish that the deployed artifact corresponds to `GITHUB_SHA`; Vibe does not verify signatures or contact the deployment provider.
+
+```yaml
+# After deploying this same revision, with the application checked out into GITHUB_WORKSPACE:
+- name: Register shipped checkout revision
+  if: success()
+  env:
+    VIBE_DEPLOY_TOKEN: ${{ secrets.VIBE_CHECKOUT_DEPLOY_TOKEN }}
+    VIBE_ENDPOINT: ${{ vars.VIBE_WORKSPACE_URL }}
+    RELEASE_LABEL: ${{ vars.CHECKOUT_RELEASE_LABEL }}
+  run: |
+    node "$VIBE_TOOLS/scripts/ci-deployment.js" --register checkout-api "$RELEASE_LABEL" src/checkout.mjs
+```
+
+`VIBE_TOOLS` is the trusted path to the Vibe repository. Set `RELEASE_LABEL` to the exact version embedded in the shipped application (use a trusted release output in real CI). Use `--print` instead of `--register` to inspect a manifest **without sending it**. For other CI systems supply `GITHUB_WORKSPACE`, `GITHUB_REPOSITORY`, and the full 40-character lowercase `GITHUB_SHA` explicitly. To remain entirely local, point `VIBE_ENDPOINT` to a loopback workspace; do not configure credentials on a public CI runner just to try the example.
+
+The standalone endpoint is `POST /api/v1/ci/deployments` with JSON `{service,release,repository,commit,files:[{path,lines}]}` and a deploy bearer. Identical retries return 200; a conflicting registration returns 409 without changing the first one. The registry holds at most 128 immutable release entries **per workspace** (429 at capacity), bounded to 32 approved paths per release and 8 KiB per request. Registrations survive restarts and telemetry expiry to prevent old labels from being rebound; there is no overwrite/delete endpoint. Back up and rotate to a new workspace when appropriate. Manifests include private filenames, repo names, commits and line counts, not source contents; protect workspace backups accordingly. The deployment timestamp/rollout signal is separate: keep reporting actual deployment markers via the normal signal path to correlate time and compare releases.
+
+## 3. Capture a minimized frame from your own Node service
+
+```js
+import { capture, captureSourceFrame, send } from "./vibe/src/sdk.js";
+
+try {
+  await checkout();
+} catch (error) {
+  // These values come from trusted application/deployment configuration.
+  const scope = {root: APP_ROOT, service: "checkout-api", release: APP_VERSION, commit: BUILD_SHA};
+  const sourceFrame = captureSourceFrame(error, scope);
+  const failure = capture({ service:scope.service, release:scope.release,
+    method:"POST", route:"/checkout", kind:"http_error", status:502, durationMs, sourceFrame });
+  await send(VIBE_ENDPOINT, VIBE_INGEST_TOKEN, failure);
+  throw error;
+}
+```
+
+Only use a native, unmodified server-side error; never wrap a browser/user-submitted stack as trusted instrumentation. `APP_ROOT` must be the absolute deployed repository root. The helper considers only the top Node/V8 frame on a POSIX path. A recognized path becomes a SHA-256 file key scoped to service, release and deployed commit, plus the reported positive line. The raw stack, message, function, column and filesystem root stay in the app. Do not use this path for minified/transpiled code unless the runtime file and line really correspond to the selected tracked blob. OTLP exception text, remote source maps, inline/eval frames and browser symbolication are **not** supported.
+
+Only a successful intake-time match stores an approved manifest index and line (no raw key/path on the event). Register before serving traffic if first-request coverage matters: unmatched historical frames are never backfilled. The private incident, pinned agent handoff and UI show **reported stack frame matched** and an immutable GitHub file/line when available. The link authenticates the release/file association, **not** code execution, rollout completion, who sent a failure, or cause; the reported position still depends on trustworthy application instrumentation. Missing, foreign or out-of-range frames get at most the registered **commit**, never a guessed file. An unregistered release with no operator mapping is explicitly unknown. CI registrations take priority over manual file heuristics for the same release. If a manual mapping disagrees on repository or SHA, both source links are withheld. Existing operator-only mappings retain their prior behavior. Redacted offline evidence never includes the repo, commit, filename, key or line.
+
+## Verify without deploying
+
+`node --test test/ci-provenance.test.js` creates a temporary Git checkout, throws a real synthetic error on line 2, and sends it to a localhost workspace. It checks the immutable link, role/environment separation, conflict rejection, missing/wrong SHA or invalid line, restart, evidence pins and redaction. With the pinned Wrangler dependencies installed under `cloudflare/` and the test suite's Python Playwright dependency, `python3 test/worker_ci_provenance.py` runs the same Git/error scenario against local Workers and D1. Neither opens GitHub, publishes code nor provisions a hosted resource.

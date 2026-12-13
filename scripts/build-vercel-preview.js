@@ -38,7 +38,7 @@ try {
     copy("public/" + name, "assets/" + name);
   }
   // Relative imports of the shared validation helpers are resolved inside the function.
-  for (const name of ["access.js", "catalog.js", "model.js"])
+  for (const name of ["access.js", "catalog.js", "model.js", "dimensions.js"])
     copy("src/" + name, "src/" + name);
   copy("public/investigation.js", "public/investigation.js");
   json(join(fn, "package.json"), { type: "module" });

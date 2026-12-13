@@ -983,3 +983,8 @@ footer {
 .alerts-feed small { display: block; overflow-wrap: anywhere; }
 .alert-item { border-block-start: 1px solid #c8d3e2; padding-block: .75rem; }
 .alert-item button { margin-block-start: .35rem; }
+
+.local-proof { padding: .75rem; margin-top: .75rem; border: 1px solid var(--line); border-radius: .6rem; }
+.local-proof p { margin: .45rem 0; font-size: .85rem; overflow-wrap: anywhere; }
+.local-proof label { display: block; margin-top: .55rem; font-weight: 650; }
+.local-proof input { display: block; max-width: 100%; font: inherit; margin: .35rem 0; }

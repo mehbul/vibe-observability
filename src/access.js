@@ -65,10 +65,10 @@ export function reader(header, read) {
     equal(header, "Basic " + btoa("viewer:" + read))
   );
 }
-export function writer(header, write) {
+export function writer(header, write, role = "Ingest") {
   requireInput(
     equal(header, "Bearer " + write),
-    "Ingest credential required.",
+    role + " credential required.",
     401,
   );
 }

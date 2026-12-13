@@ -281,3 +281,43 @@ export function investigate(events, context = [], question = "") {
     );
   return { focus, observations, hypotheses, limits };
 }
+
+// Portable local proof envelope. A matching report is operator-supplied, not
+// authenticated or executed by the workspace.
+const proofHex = (value, length) => typeof value === "string" &&
+  value.length === length && /^[0-9a-f]+$/.test(value);
+const proofKeys = (o, keys) => o && typeof o === "object" && !Array.isArray(o) &&
+  Object.keys(o).length === keys.length && keys.every(k => Object.hasOwn(o,k));
+export const localProofLimit = 8192;
+export function validFixBinding(b) {
+  return !!(proofKeys(b, ["incident", "evidenceVersion", "repository", "badRevision"]) &&
+    proofHex(b.incident, 24) && proofHex(b.evidenceVersion, 64) && proofHex(b.badRevision, 40) &&
+    typeof b.repository === "string" && b.repository.length <= 140 &&
+    /^[A-Za-z0-9][A-Za-z0-9_.-]*\/[A-Za-z0-9][A-Za-z0-9_.-]*$/.test(b.repository));
+}
+
+export function fixBinding(detail) {
+  const source = detail.sources?.find(s => s.ref === "E1");
+  if (!source || source.fictional) return null;
+  const outcome = {
+    incident: detail.id, evidenceVersion: detail.evidenceVersion,
+    repository: source.repository, badRevision: source.commit,
+  };
+  return validFixBinding(outcome) ? outcome : null;
+}
+
+export function matchesFixReport(report, binding) {
+  if (!validFixBinding(binding) ||
+      !proofKeys(report, ["type","binding","candidateRevision","caseSha256","state","baseline","candidate"]) ||
+      report.type !== "vibe-local-fix-report/v1" || !validFixBinding(report.binding) ||
+      !proofHex(report.candidateRevision,40) || report.candidateRevision === binding.badRevision ||
+      !proofHex(report.caseSha256,64) ||
+      !Object.keys(binding).every(key => binding[key] === report.binding[key]))
+    return false;
+  if (report.baseline === "matched")
+    return (report.state === "passed" && report.candidate === "matched") ||
+      (report.state === "failed" && report.candidate === "different") ||
+      (report.state === "unverified" && report.candidate === "unverified");
+  return report.state === "unverified" && report.candidate === "not_run" &&
+    ["different","unverified"].includes(report.baseline);
+}

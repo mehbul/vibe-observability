@@ -68,6 +68,10 @@ export function seed(store) {
         route,
         method,
         kind,
+        ...(service === "checkout-api" ? { dimensions: {
+          region: i % 4 === 3 ? "eu-west-1" : "us-east-1",
+          runtime: i % 3 === 0 ? "node-22" : "node-24",
+        } } : {}),
         status,
         durationMs,
         release: i < count * 0.75 ? "v2.9.0" : "v2.8.1",
@@ -119,6 +123,10 @@ export function seed(store) {
           route,
           method,
           status: 200,
+          ...(service === "checkout-api" ? { dimensions: {
+            region: i % 4 === 3 ? "us-east-1" : "eu-west-1",
+            runtime: i % 3 === 0 ? "node-22" : "node-24",
+          } } : {}),
           durationMs: Math.floor(base / 10) + i * 53,
           occurredAt: new Date(now - (delay + 2 + i * 3) * 60000).toISOString(),
         });
