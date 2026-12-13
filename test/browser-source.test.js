@@ -122,7 +122,9 @@ test("registered browser source maps pass pinned artifact and actual Git source 
   try {
     const {options,pin}=build(root);
     const resolver=prepareBrowserSource(options);
-    const hint=process.env.CHROME_BIN
+    // CI may advertise CHROME_BIN before Playwright is installed. The real
+    // compiled-browser exercise is explicitly selected by providing both tools.
+    const hint=(process.env.VIBE_BROWSER_TSC && process.env.CHROME_BIN)
       ? await getChromiumHint(root,options.manifestDigest)
       : {asset,line:2,column:9,buildDigest:options.manifestDigest};
     assert.ok(hint,"Chromium must emit a real first application frame");
