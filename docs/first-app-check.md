@@ -2,6 +2,8 @@
 
 Vibe's workshop proves that Vibe runs. This check answers a different question: **did a failure from my instrumented application reach my private workspace, and does its latest event point to the build and line I expected?**
 
+For a fresh **Express 5** service, start with the [guided local kit](express-local.md). For another service or an existing workspace, use the explicit incident check below.
+
 ## Before you run it
 
 - Start a private **localhost** Vibe workspace with the [scoped CI source registry](ci-provenance.md) enabled. See [first workspace setup](setup.md).
