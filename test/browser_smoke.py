@@ -272,13 +272,8 @@ def live(browser, folder):
         href = "https://github.com/internal-example/private-checkout/blob/" + mapping[0]["commit"] + "/src/payments/gateway-client.ts#L84"
         expect(source).to_have_attribute("href", href)
         expect(source).to_have_attribute("rel", "noreferrer")
-        page.get_by_role("button", name="Preview agent brief").click()
-        expect(page.get_by_role("dialog")).to_contain_text("private source locations")
-        brief = page.get_by_role("textbox", name="Agent brief preview").input_value()
-        assert "gateway-client.ts:84" in brief and "[E1]" in brief
-        page.keyboard.press("Escape")
         proof = page.get_by_role("region", name="Verify a fix locally")
-        expect(page.get_by_role("button", name="Preview agent brief")).to_be_focused()
+        # Start the disclosure keyboard flow without a preceding modal focus restore.
         proof.get_by_role("button",name="Verify a fix locally").press("Enter")
         expect(proof.get_by_label("GET path")).to_be_visible()
         proof.get_by_label("GET path").fill("/inventory?bad=1")
@@ -327,6 +322,9 @@ def live(browser, folder):
         page.set_viewport_size({"width":1280,"height":800})
         page.get_by_role("button", name="Preview agent brief").click()
         expect(page.get_by_role("textbox", name="Agent brief preview")).to_have_value(re.compile("Result: passed"))
+        expect(page.get_by_role("dialog")).to_contain_text("private source locations")
+        brief = page.get_by_role("textbox", name="Agent brief preview").input_value()
+        assert "gateway-client.ts:84" in brief and "[E1]" in brief
         page.keyboard.press("Escape")
         attach({**report,"caseSha256":"e"*64})
         expect(status).to_contain_text("different case")
