@@ -147,6 +147,9 @@ async function scenarioRun(upstream,expressMain,scenario) {
     const result=await proveIncident(request,badPort,candidatePort,bad,good);
     assert.equal(result.state,"passed");assert.ok(matchesFixReport(result,request.binding));
     const proofMs=Math.round(performance.now()-start);
+    const readiness=JSON.parse(guide("doctor",kit));
+    assert.equal(readiness.code,"source_verified");
+    assert.deepEqual(readiness.steps.map(x=>x.stage),["kit","workspace","registration","intake","source"]);
     const control=await proveIncident(request,badPort,mislabeledPort,bad,good);
     assert.equal(control.state,"unverified");
     let omittedHelper;
@@ -155,17 +158,25 @@ async function scenarioRun(upstream,expressMain,scenario) {
       guide(...args(isolated,isolatedPort,[scenario.source]));
       await localWorkspace(isolated,isolatedPort,cleanup);
       guide("register",isolated);
+      assert.throws(()=>guide("doctor",isolated),err=>{
+        return err.status===1 && JSON.parse(err.stdout).code==="no_matching_failure";
+      });
       const probe=expressProbeFromEnv(localEnv(isolated,"app.env"));
       const appPort=await serveApp(bad,probe,commit,cleanup);
       assert.equal((await fetch("http://127.0.0.1:"+appPort+scenario.route)).status,503);
       assert.equal((await probe.idle()).accepted,1);
+      assert.throws(()=>guide("doctor",isolated),err=>{
+        const diagnosis=JSON.parse(err.stdout);
+        return err.status===1 && diagnosis.code==="commit_only" &&
+          diagnosis.steps.some(step=>step.code==="failure_received");
+      });
       assert.throws(()=>guide("discover",isolated),err=>{
         omittedHelper=JSON.parse(err.stdout);
         return err.status===1 && omittedHelper.code==="commit_only" && omittedHelper.received===true &&
           !omittedHelper.verified && omittedHelper.location===undefined;
       });
     }
-    return {example:scenario.name,path:source,sourceLine:line,sourceCheck:discovered.code,wrongBuild:wrong.code,
+    return {example:scenario.name,path:source,sourceLine:line,sourceCheck:discovered.code,doctor:readiness.code,wrongBuild:wrong.code,
       baseline:result.baseline,candidate:result.candidate,proof:result.state,mislabeledProof:control.state,
       ...(omittedHelper?{omittedHelper:omittedHelper.code}:{}),receiptMs,discoveryMs,proofMs};
   } finally {

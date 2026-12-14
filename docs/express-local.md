@@ -52,6 +52,18 @@ For a one-file kit and an already known answer, `check "$KIT" EXPECTED_SOURCE_LI
 
 [Sentry's Express integration](https://docs.sentry.io/platforms/javascript/guides/express/) instruments routes and middleware automatically. The Vibe rehearsal is intentionally narrower: an operator chooses one route and a small set of tracked files; no remote provider, repo-wide crawling, or automatic production instrumentation is required.
 
+## If setup doesn't reach an incident
+
+Run [the read-only setup health check](setup-health.md) anytime after preparing the kit:
+
+```sh
+node "$VIBE/scripts/guide-express.js" doctor "$KIT"
+```
+
+It separates kit configuration, localhost workspace/reader access, registration,
+a retained matching failure, and pinned source evidence. It does not generate
+a test request or use your ingest or deploy credential over the network.
+
 ## Two example-app trials
 
 The benchmark adapts two [existing official Express examples](https://expressjs.com/en/starter/examples/) from [Express 5.2.1, exact upstream commit](https://github.com/expressjs/express/tree/dbac741a49a5a64336b70c06e85c2e2706e36336/examples): Hello World and Multi-router. It reads only their named Git blobs and makes disposable, local copies. The copies add one known regression each (synchronous throw vs rejected promise), a JSON response contract, and the scoped probe. It doesn't export raw data or alter upstream. The generated local commit references are not published GitHub links.

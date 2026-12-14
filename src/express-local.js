@@ -11,11 +11,9 @@ export const routeTemplate = /^\/(?:[A-Za-z0-9_-]+|:[A-Za-z_][A-Za-z0-9_]*)(?:\/
 export const methods = new Set(supportedMethods);
 
 export function loopbackOrigin(value) {
-  if (typeof value!=="string" || !/^http:\/\/127\.0\.0\.1:[1-9][0-9]{0,4}\/?$/.test(value))
-    throw new Error("Use a literal loopback HTTP workspace and an explicit port.");
-  const url=new URL(value);
-  if (!url.port && !value.endsWith(":80") && !value.endsWith(":80/")) throw new Error("Use a valid loopback port.");
-  return url.origin+"/";
+  const match=typeof value==="string" && /^http:\/\/127\.0\.0\.1:([1-9][0-9]{0,4})\/?$/.exec(value);
+  if (!match || Number(match[1])>65535) throw new Error("Use a literal loopback HTTP workspace and an explicit port.");
+  return "http://127.0.0.1:"+match[1]+"/";
 }
 
 export function createExpressProbe({workspace,token,root,service,release,commit,route,method,files}) {

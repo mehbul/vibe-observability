@@ -49,13 +49,14 @@ function settings(env, incident, reviewed) {
     token,repository,commit,service,release,file,line:Number(line),route,method};
 }
 
-async function read(url, token, pin) {
+// Pass an already validated local URL; callers must constrain the destination.
+export async function readLocalWorkspace(url, token, pin, {redirect="error"}={}) {
   const headers = {accept:"application/json", ...(token ? {authorization:"Bearer "+token} : {}),
     ...(pin ? {"vibe-evidence-version":pin} : {})};
-  const res = await fetch(url,{headers,redirect:"error",signal:AbortSignal.timeout(5000)});
+  const res = await fetch(url,{headers,redirect,signal:AbortSignal.timeout(5000)});
   if (!res.ok || !token || !res.body || !/^application\/json\b/i.test(res.headers.get("content-type") ?? "")) {
     void res.body?.cancel().catch(()=>{});
-    return {status:res.status};
+    return {status:res.status,challenge:res.headers.get("www-authenticate")};
   }
   const reader=res.body.getReader(), chunks=[];
   let count=0;
@@ -82,9 +83,9 @@ async function inspect(env,incident,reviewed) {
   const mappedState=(code)=>reviewed ? {...report(code),received:true} : report(code);
   if (!cfg) return report("configuration");
   try {
-    const anonymous=await read(cfg.url);
+    const anonymous=await readLocalWorkspace(cfg.url);
     if (anonymous.status!==401) return report(anonymous.status===200 ? "not_private" : "unavailable");
-    const result=await read(cfg.url,cfg.token);
+    const result=await readLocalWorkspace(cfg.url,cfg.token);
     if ([401,403].includes(result.status)) return report("wrong_credential");
     if (result.status===404) return report("incident_missing");
     const first=result.body;
@@ -103,7 +104,7 @@ async function inspect(env,incident,reviewed) {
     if (source.href!==href || (reviewed
       ? !Number.isSafeInteger(line) || line<1 || line>(reviewed.get(path)??0)
       : path!==cfg.file || line!==cfg.line)) return mappedState("source_mismatch");
-    const checked=await read(cfg.url,cfg.token,first.evidenceVersion);
+    const checked=await readLocalWorkspace(cfg.url,cfg.token,first.evidenceVersion);
     if ([404,409].includes(checked.status)) return mappedState("evidence_changed");
     if (checked.status!==200 || !checked.body) return report("unavailable");
     if (checked.body.id!==incident || checked.body.evidenceVersion!==first.evidenceVersion) return mappedState("evidence_changed");

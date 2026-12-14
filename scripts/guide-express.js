@@ -6,6 +6,7 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs, parseEnv } from "node:util";
 import { loopbackOrigin, serviceName, releaseName, routeTemplate, methods } from "../src/express-local.js";
+import { doctorExpress } from "./express-doctor.js";
 import { checkFirstApp, discoverFirstApp, reviewedSources } from "./check-first-app.js";
 import { buildManifest } from "./ci-deployment.js";
 import { registerCiDeployment } from "../src/sdk.js";
@@ -102,10 +103,13 @@ if(process.argv[1] && pathToFileURL(process.argv[1]).href===import.meta.url) {
       ]}));
     } else if(command==="register" && args.length===1) {
       const result=await registerExpress(args[0]);console.log(result.duplicate?"Already registered.":"Registered the local build.");
+    } else if(command==="doctor" && args.length===1) {
+      const result=await doctorExpress(args[0]);console.log(JSON.stringify(result,null,2));
+      if(!result.ready)process.exitCode=1;
     } else if((command==="check" && args.length===2) || (command==="discover" && args.length===1)) {
       const result=command==="discover" ? await discoverExpress(args[0]) : await checkExpress(args[0],args[1]);console.log(JSON.stringify(result));
       if(!result.verified)process.exitCode=1;
-    } else console.log("Usage: node "+guide+" prepare --checkout PATH --out NEW_PATH --repository OWNER/REPO --service NAME --release LABEL --route /path --file FILE [--method GET] [--port 3000]\nOr: node scripts/guide-express.js register KIT; node scripts/guide-express.js discover KIT (or check KIT LINE for a one-file kit)");
+    } else console.log("Usage: node "+guide+" prepare --checkout PATH --out NEW_PATH --repository OWNER/REPO --service NAME --release LABEL --route /path --file FILE [--method GET] [--port 3000]\nOr: node scripts/guide-express.js register KIT; node scripts/guide-express.js doctor KIT; node scripts/guide-express.js discover KIT (or check KIT LINE for a one-file kit)");
   } catch {
     console.error("Express rehearsal setup failed. Check the documented flags, clean Express 5 checkout, unused kit directory and local workspace readiness.");
     process.exitCode=1;
