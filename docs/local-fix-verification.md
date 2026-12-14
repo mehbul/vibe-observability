@@ -17,32 +17,50 @@ The [localhost proof test](../test/verify-local-fix.test.js) starts ephemeral in
 ## Attach the check to a pinned incident
 
 In a private workspace, open an incident with a non-fictional deployed
-revision on E1 and select **Download fix request**. Fill `case` with the
-same reviewed JSON described above. Keep its evidence pin and revision
-unchanged. Run disposable instances from two clean local Git checkouts,
-using identical synthetic fixtures. Have your **local test adapter** send the
-immutable SHA of the build in `X-Vibe-Local-Revision` on each case response.
-Do not add this header to a public service just to run the check.
+revision on E1 and expand **Verify a fix locally**.
+
+1. Enter one synthetic GET path and a top-level JSON field. For the
+   known-bad build and candidate, enter the expected HTTP status and a
+   JSON scalar, such as `21`, `false` or `"ready"`. Use **Review fix
+   handoff** to see the pinned agent evidence, command and case together.
+   No request is run from the browser.
+2. **Download fix request** to save the exact case, or **Copy fix handoff**
+   to hand the evidence and instructions to your local coding agent.
+   Review the private source and case before sharing. Run two disposable
+   instances from clean local Git checkouts with identical synthetic
+   fixtures. Have the **local test adapter** send the immutable SHA of
+   its build in `X-Vibe-Local-Revision` on each case response; don't add
+   that header to a public service for this check.
+3. From the Vibe checkout, run the printed command after setting the
+   four port and checkout variables. For example:
 
 ```sh
-node scripts/prove-incident-fix.js vibe-fix-request.json \
-  4101 4102 /path/to/known-bad /path/to/candidate > vibe-fix-report.json
+BAD_PORT=4101
+CANDIDATE_PORT=4102
+BAD_CHECKOUT=/path/to/known-bad
+CANDIDATE_CHECKOUT=/path/to/candidate
+node scripts/prove-incident-fix.js vibe-fix-request.json "$BAD_PORT" "$CANDIDATE_PORT" "$BAD_CHECKOUT" "$CANDIDATE_CHECKOUT" > vibe-fix-report.json
 ```
 
 The CLI checks both checkout HEADs and working-tree cleanliness, requires
-the known-bad commit to match E1, checks the response revision on each port,
-and uses the original localhost-only probe. If the known defect does not
-reproduce, the result is **Unverified** and the candidate is not probed.
-A wrong or missing response revision is also **Unverified**. The report
-contains revisions, the evidence pin, a SHA-256 digest of the reviewed case
-(JSON serialized in input key order), and outcomes. It never includes
-response bodies, the case's contents, credentials, or checkout paths.
+the known-bad commit to match E1, checks each response's revision and uses
+the localhost-only probe. If the defect does not reproduce, the result is
+**Unverified** and the candidate is not probed. A wrong or missing response
+revision is also **Unverified**. **Failed** means the baseline reproduced
+but the candidate returned a readable result that did not match. **Passed**
+means the baseline reproduced and the candidate matched the case.
 
-Attach the report in **Verify a fix locally**, then preview the agent brief.
-The browser checks its structure and binds it to the current incident,
-evidence version and known-bad revision. A report for newer or different
-evidence is rejected. The attachment stays in memory for that view; nothing
-is uploaded, added to MCP, or included in the redacted export.
+The report includes revisions, the evidence pin, the case's SHA-256 digest
+and outcomes. It excludes response bodies, case contents, credentials and
+checkout paths. Attach it in step 3 of the same panel, then preview the
+agent brief. The browser checks the report against both the reviewed case
+and the current evidence pin. Keep the exported case unchanged during the
+run; editing the form clears the attachment and requires a new review.
+Refreshing the page clears local state; recreate the same synthetic case
+to reattach its report if the evidence pin has not changed.
+
+The attachment stays in memory for that incident view. Nothing is uploaded,
+added to MCP or included in the redacted export.
 
 A report is **operator-supplied, not an attestation**. It does not prove a
 running process was built from its claimed revision, that ignored files or

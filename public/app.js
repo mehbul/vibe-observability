@@ -1,5 +1,5 @@
 import { waterfallCard } from "./waterfall-view.js";
-import { investigate, questionLimit, fixBinding, matchesFixReport, localProofLimit } from "./investigation.js";
+import { investigate, questionLimit, fixBinding, matchesFixReport, localProofLimit, validLocalFixPath, validLocalFixCase, localFixCaseDigest } from "./investigation.js";
 
 const $ = (id) => document.getElementById(id);
 function el(tag, text, className) {
@@ -816,52 +816,175 @@ function githubPanel(d, row) {
   return section;
 }
 
-function localProofPanel(d, record) {
+function localProofPanel(d, getAnswer, record) {
   const section = el("section", undefined, "local-proof");
   section.setAttribute("aria-label", "Verify a fix locally");
-  section.append(heading("Verify a fix locally", "One reviewed HTTP case"));
+  const toggle=el("button","Verify a fix locally","fix-proof-toggle");
+  const panel=el("div");
+  panel.id="local-proof-steps";
+  panel.hidden=true;
+  toggle.type="button";
+  toggle.setAttribute("aria-controls",panel.id);
+  toggle.setAttribute("aria-expanded","false");
+  toggle.onclick=()=>{
+    panel.hidden=!panel.hidden;
+    toggle.setAttribute("aria-expanded",String(!panel.hidden));
+  };
+  section.append(toggle,panel);
   const binding = fixBinding(d);
   if (!binding) {
-    section.append(el("p", "Unverified: E1 needs a known, non-fictional deployed revision."));
+    panel.append(el("p", "Unverified: E1 needs a known, non-fictional deployed revision."));
     return section;
   }
-  section.append(el("p", "Download this incident’s request, add a reviewed synthetic case, and run scripts/prove-incident-fix.js on two localhost builds. No live requests run here."));
-  const download = el("button", "Download fix request");
-  download.type = "button";
-  download.onclick = () => saveFile("vibe-fix-request.json",
-    JSON.stringify({ type: "vibe-local-fix-request/v1", binding, case: null }, null, 2), "application/json");
-  const uploadLabel = el("label", "Attach local fix result");
-  const upload = el("input");
-  upload.type = "file";
-  upload.accept = ".json,application/json";
-  upload.id = "local-fix-file";
-  uploadLabel.htmlFor = upload.id;
-  const status = el("p", "Unverified: no local report attached.");
-  status.setAttribute("role", "status");
-  let generation = 0;
-  upload.onchange = async () => {
-    const attempt = ++generation;
-    const file = upload.files?.[0];
+
+  const form = el("form", undefined, "fix-case-form");
+  form.noValidate = true;
+  const instructions = el("p", "Use a synthetic GET request and one top-level JSON field. Choose a result that identifies the regression, not just an HTTP 200. Vibe does not run the request from this page.");
+  instructions.id = "local-fix-instructions";
+  form.setAttribute("aria-describedby", instructions.id);
+  const input = (parent,id,label,{value="",maxLength=768,placeholder="",numeric=false}={}) => {
+    const wrap=el("div",undefined,"fix-case-field");
+    const name=el("label",label);
+    name.htmlFor=id;
+    const field=el("input");
+    field.id=id;
+    field.type="text";
+    field.autocomplete="off";
+    field.spellcheck=false;
+    field.required=true;
+    field.maxLength=maxLength;
+    field.value=value;
+    field.placeholder=placeholder;
+    if(numeric) field.inputMode="numeric";
+    wrap.append(name,field);
+    parent.append(wrap);
+    return field;
+  };
+  const target=el("div",undefined,"fix-case-fields");
+  const route=d.events[0]?.method==="GET" && validLocalFixPath(d.events[0].route) ? d.events[0].route : "";
+  const path=input(target,"local-fix-path","GET path",{value:route,maxLength:100,placeholder:"/inventory"});
+  const field=input(target,"local-fix-field","JSON field",{maxLength:64,placeholder:"quantity"});
+  const cases=el("div",undefined,"fix-case-fields");
+  const expectations=(prefix,title,value)=>{
+    const group=el("fieldset");
+    group.append(el("legend",title));
+    cases.append(group);
+    return [
+      input(group,prefix+"-status","HTTP status",{value,maxLength:3,numeric:true}),
+      input(group,prefix+"-value","Expected JSON value",{placeholder:'3, true, or "ready"'}),
+    ];
+  };
+  const [badStatus,badValue]=expectations("local-fix-bad","Known-bad build",route?String(d.events[0].status):"");
+  const [okStatus,okValue]=expectations("local-fix-good","Candidate build","200");
+  const review=el("button","Review fix handoff","primary");
+  review.type="submit";
+  const feedback=el("p","");
+  feedback.setAttribute("role","status");
+  form.append(el("h4","1. Review a local test case"),instructions,target,cases,review,feedback);
+
+  const transfer=el("div",undefined,"fix-transfer");
+  transfer.hidden=true;
+  const command='node scripts/prove-incident-fix.js vibe-fix-request.json "$BAD_PORT" "$CANDIDATE_PORT" "$BAD_CHECKOUT" "$CANDIDATE_CHECKOUT" > vibe-fix-report.json';
+  const body=el("textarea");
+  body.id="local-fix-handoff";
+  body.readOnly=true;
+  body.rows=7;
+  const bodyLabel=el("label","Fix handoff preview");
+  bodyLabel.htmlFor=body.id;
+  const copy=el("button","Copy fix handoff"), download=el("button","Download fix request");
+  copy.type=download.type="button";
+  const actions=el("div",undefined,"fix-flow-actions");
+  actions.append(copy,download);
+  transfer.append(el("h4","2. Download the case and run it locally"),
+    el("p","Review before sharing: the handoff includes workspace labels, source links and your synthetic case. Run the shown command from the Vibe checkout after setting the four local port and checkout variables. Keep both local apps on the same synthetic seed data."),
+    bodyLabel,body,actions);
+
+  const result=el("div",undefined,"fix-result");
+  result.hidden=true;
+  const uploadLabel=el("label","Attach local fix result");
+  const upload=el("input");
+  upload.type="file";
+  upload.accept=".json,application/json";
+  upload.id="local-fix-file";
+  uploadLabel.htmlFor=upload.id;
+  const initial="Unverified: no local result attached.";
+  const status=el("p",initial);
+  status.setAttribute("role","status");
+  result.append(el("h4","3. Attach the result"),uploadLabel,upload,status,
+    el("p","Operator-supplied, not an attestation. It stays in this view and the private agent brief. Nothing is uploaded, added to MCP or included in the redacted export."));
+  panel.append(form,transfer,result);
+
+  let prepared=null, generation=0;
+  const reset=()=>{
+    ++generation;
+    prepared=null;
     record(null);
-    status.textContent = "Unverified: no local report attached.";
-    if (!file) return;
+    transfer.hidden=result.hidden=true;
+    body.value="";
+    upload.value="";
+    status.textContent=initial;
+  };
+  form.oninput=()=>{
+    const hadReview=prepared!==null;
+    reset();
+    feedback.textContent=hadReview?"Case changed. Review it again before attaching a result.":"";
+  };
+  form.onsubmit=async event=>{
+    event.preventDefault();
+    reset();
+    const attempt=generation;
     try {
-      if (file.size > localProofLimit) throw new Error();
-      const report = JSON.parse(await file.text());
-      if (attempt !== generation) return;
-      if (!matchesFixReport(report, binding)) throw new Error();
-      record(report);
-      const state = { passed: "Passed", failed: "Failed", unverified: "Unverified" }[report.state];
-      status.textContent = state + ": operator-supplied local result attached to this brief only.";
+      if (!/^[0-9]{3}$/.test(badStatus.value) || !/^[0-9]{3}$/.test(okStatus.value)) throw new Error();
+      const spec={path:path.value.trim(),field:field.value.trim(),
+        reproduces:{status:Number(badStatus.value),value:JSON.parse(badValue.value)},
+        fixed:{status:Number(okStatus.value),value:JSON.parse(okValue.value)}};
+      if(!validLocalFixCase(spec)) throw new Error();
+      const digest=await localFixCaseDigest(spec);
+      if (attempt!==generation || !section.isConnected) return;
+      const request=JSON.stringify({type:"vibe-local-fix-request/v1",binding,case:spec},null,2);
+      prepared={request,digest};
+      body.value=agentBrief(d,getAnswer(),null)+"\n\nReviewed localhost fix case\n"+
+        "Save the JSON below as vibe-fix-request.json. Use clean Git checkouts. On each disposable localhost response set X-Vibe-Local-Revision to the SHA of the build served. Set BAD_PORT, CANDIDATE_PORT, BAD_CHECKOUT and CANDIDATE_CHECKOUT locally. Do not run against a live service.\n\n"+
+        command+"\n\n"+request;
+      transfer.hidden=result.hidden=false;
+      feedback.textContent="Case ready. Review the handoff and download the request.";
     } catch {
-      if (attempt === generation)
-        status.textContent = "Unverified: result is invalid or belongs to another evidence snapshot.";
-    } finally {
-      if (attempt === generation) upload.value = "";
+      if(attempt===generation) feedback.textContent="Use a concrete GET path without a query, a JSON field name, and distinct status/value expectations. Enter strings in quotes.";
     }
   };
-  section.append(download, uploadLabel, upload, status,
-    el("p", "Local attachment only. Not saved by Vibe, sent to MCP, or included in the redacted export."));
+  copy.onclick=async()=>{
+    if(!prepared) return;
+    try {await navigator.clipboard.writeText(body.value);notify("Reviewed fix handoff copied.");}
+    catch {body.focus();body.select();notify("Handoff selected. Use your copy shortcut.");}
+  };
+  download.onclick=()=>{
+    if (prepared) saveFile("vibe-fix-request.json",prepared.request,"application/json");
+  };
+  upload.onchange=async()=>{
+    const attempt=++generation;
+    const file=upload.files?.[0];
+    const expected=prepared;
+    record(null);
+    status.textContent=initial;
+    if(!file || !expected) return;
+    try {
+      if (file.size>localProofLimit) throw new Error();
+      const report=JSON.parse(await file.text());
+      if(attempt!==generation || !section.isConnected) return;
+      if(!matchesFixReport(report,binding) || report.caseSha256!==expected.digest) throw new Error();
+      record(report);
+      status.textContent={
+        passed:"Passed: the known-bad build reproduced the failure and the candidate matched the reviewed expectation.",
+        failed:"Failed: the known-bad build reproduced the failure, but the candidate did not meet the expectation.",
+        unverified:report.candidate==="not_run"?"Unverified: the known-bad response did not confirm the failure. The candidate was not checked."
+          :"Unverified: the candidate build or response could not be confirmed.",
+      }[report.state];
+    } catch {
+      if(attempt===generation) status.textContent="Unverified: invalid result, different case, or different evidence snapshot.";
+    } finally {
+      if(attempt===generation) upload.value="";
+    }
+  };
   return section;
 }
 
@@ -904,7 +1027,7 @@ function renderDetail(d, row) {
   if (d.lifecycle) incidentHeader.append(lifecyclePanel(d, row));
   if (d.github) incidentHeader.append(githubPanel(d, row));
   if (!overview.demo && d.evidenceVersion)
-    incidentHeader.append(localProofPanel(d, value => { fixReport = value; }));
+    incidentHeader.append(localProofPanel(d, () => answer, value => { fixReport = value; }));
   panel.append(incidentHeader);
   const body = el("div", undefined, "incident-body");
   const analysis = el("section", undefined, "analysis");

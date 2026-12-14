@@ -217,6 +217,26 @@ def live(browser, folder):
     root = checkout / ".vibe"
     mapping = json.loads(Path("fixtures/sources.json").read_text())[:1]
     mapping[0]["repository"] = "internal-example/private-checkout"
+    def proof_build(name, status, quantity):
+        path=Path(folder,name)
+        path.mkdir()
+        (path/"app.mjs").write_text(
+            'import {createServer} from "node:http";\n'
+            'const server=createServer((req,res)=>{'
+            'if(req.url!=="/inventory") return res.writeHead(404).end();'
+            'res.writeHead('+str(status)+',{"content-type":"application/json","x-vibe-local-revision":process.env.TEST_REV});'
+            'res.end('+json.dumps(json.dumps({"quantity":quantity}))+');'
+            '}).listen(0,"127.0.0.1",()=>console.log("http://127.0.0.1:"+server.address().port));\n'
+        )
+        def git(*args):
+            return subprocess.check_output(["git","-C",str(path),*args],text=True).strip()
+        git("init","-q")
+        git("add","app.mjs")
+        git("-c","user.name=Fixture","-c","user.email=fixture@example.invalid","-c","commit.gpgsign=false","commit","-qm","Fixture")
+        return path,git("rev-parse","HEAD")
+    bad,bad_revision=proof_build("proof-bad",502,21)
+    good,good_revision=proof_build("proof-candidate",200,3)
+    mapping[0]["commit"]=bad_revision
     source_map = root / "sources.json"
     source_map.write_text(json.dumps(mapping))
     env["VIBE_SOURCE_MAP"] = str(source_map)
@@ -229,7 +249,8 @@ def live(browser, folder):
     assert subprocess.run(setup,cwd=checkout,env=env,capture_output=True).returncode != 0
     assert reader.read_text().endswith(read+"\n") and writer.read_text().endswith(write+"\n")
     with launch(["npm", "run", "private"], env, checkout) as url:
-        page = browser.new_page(http_credentials={"username": "viewer", "password": read})
+        page = browser.new_page(http_credentials={"username": "viewer", "password": read},
+                                permissions=["clipboard-read","clipboard-write"])
         page.goto(url)
         expect(page.get_by_role("heading", name="Connect your first service")).to_be_visible()
         audit(page, "private empty workspace")
@@ -257,27 +278,69 @@ def live(browser, folder):
         assert "gateway-client.ts:84" in brief and "[E1]" in brief
         page.keyboard.press("Escape")
         proof = page.get_by_role("region", name="Verify a fix locally")
+        expect(page.get_by_role("button", name="Preview agent brief")).to_be_focused()
+        proof.get_by_role("button",name="Verify a fix locally").press("Enter")
+        expect(proof.get_by_label("GET path")).to_be_visible()
+        proof.get_by_label("GET path").fill("/inventory?bad=1")
+        proof.get_by_label("JSON field").fill("quantity")
+        known=proof.get_by_role("group",name="Known-bad build")
+        candidate=proof.get_by_role("group",name="Candidate build")
+        known.get_by_label("HTTP status").fill("502")
+        known.get_by_label("Expected JSON value").fill("21")
+        candidate.get_by_label("Expected JSON value").fill("3")
+        proof.get_by_role("button",name="Review fix handoff").click()
+        expect(proof.locator(".fix-case-form [role=status]")).to_contain_text("concrete GET path")
+        expect(proof.get_by_role("button", name="Download fix request")).to_be_hidden()
+        proof.get_by_label("GET path").fill("/inventory")
+        proof.get_by_role("button",name="Review fix handoff").click()
+        preview=proof.get_by_label("Fix handoff preview")
+        expect(preview).to_have_value(re.compile(r"\[E1\].*prove-incident-fix\.js.*quantity",re.DOTALL))
+        proof.get_by_role("button",name="Copy fix handoff").click()
+        expect(page.locator("#notice")).to_have_text("Reviewed fix handoff copied.")
+        assert page.evaluate("navigator.clipboard.readText()")==preview.input_value()
         with page.expect_download() as requested:
             proof.get_by_role("button", name="Download fix request").click()
         request_path = Path(folder, "proof-request.json")
         requested.value.save_as(request_path)
         request = json.loads(request_path.read_text())
-        assert request["case"] is None and request["binding"]["badRevision"] == mapping[0]["commit"]
-        report = {"type":"vibe-local-fix-report/v1","binding":request["binding"],"candidateRevision":"a"*40,
-                  "caseSha256":"c"*64,"state":"passed","baseline":"matched","candidate":"matched"}
+        assert request["case"] == {"path":"/inventory","field":"quantity","reproduces":{"status":502,"value":21},
+                                   "fixed":{"status":200,"value":3}}
+        assert request["binding"]["badRevision"]==bad_revision
+        # Run the exact browser export against real committed bad and candidate apps.
+        with launch(["node","app.mjs"],{**os.environ,"TEST_REV":bad_revision},bad) as bad_url:
+            with launch(["node","app.mjs"],{**os.environ,"TEST_REV":good_revision},good) as good_url:
+                outcome=subprocess.run(["node","scripts/prove-incident-fix.js",str(request_path),
+                    bad_url.rsplit(":",1)[1],good_url.rsplit(":",1)[1],str(bad),str(good)],
+                    cwd=checkout,text=True,capture_output=True,check=True,timeout=15)
+        report=json.loads(outcome.stdout)
+        assert report["state"]=="passed"
         field = proof.get_by_label("Attach local fix result")
+        status = proof.locator(".fix-result [role=status]")
         def attach(value):
             field.set_input_files({"name":"report.json","mimeType":"application/json","buffer":json.dumps(value).encode()})
         attach(report)
-        expect(proof.get_by_role("status")).to_contain_text("Passed: operator-supplied")
-        audit(page, "incident-local fix attachment")
+        expect(status).to_contain_text("Passed: the known-bad build reproduced")
+        audit(page, "incident-local fix handoff and result")
+        page.set_viewport_size({"width":320,"height":740})
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        audit(page,"incident-local fix handoff at 320px")
+        page.set_viewport_size({"width":1280,"height":800})
         page.get_by_role("button", name="Preview agent brief").click()
         expect(page.get_by_role("textbox", name="Agent brief preview")).to_have_value(re.compile("Result: passed"))
         page.keyboard.press("Escape")
+        attach({**report,"caseSha256":"e"*64})
+        expect(status).to_contain_text("different case")
         attach({**report,"binding":{**report["binding"],"evidenceVersion":"d"*64}})
-        expect(proof.get_by_role("status")).to_contain_text("invalid or belongs to another")
+        expect(status).to_contain_text("different evidence snapshot")
+        attach({**report,"state":"unverified","candidate":"unverified"})
+        expect(status).to_contain_text("Unverified: the candidate build or response")
+        attach({**report,"state":"failed","candidate":"different"})
+        expect(status).to_contain_text("Failed: the known-bad build reproduced")
+        candidate.get_by_label("Expected JSON value").fill("4")
+        expect(field).to_be_hidden()
+        expect(proof.locator(".fix-case-form [role=status]")).to_contain_text("Case changed")
         page.get_by_role("button",name="Preview agent brief").click()
-        assert "Result: passed" not in page.get_by_role("textbox",name="Agent brief preview").input_value()
+        assert "Local fix check (operator-supplied" not in page.get_by_role("textbox",name="Agent brief preview").input_value()
         page.keyboard.press("Escape")
         subprocess.run(["npm", "run", "private:otel-sample"], cwd=checkout, check=True,
                        capture_output=True, env={**env, "PORT": url.rsplit(":", 1)[1]})

@@ -997,3 +997,18 @@ footer {
 .trace-dependencies small { display: block; color: #415268; margin: .15rem 0; }
 .dependency-links { display: flex; flex-wrap: wrap; gap: .4rem; }
 .dependency-links button { font: 600 .78rem monospace; min-height: 28px; }
+
+.fix-proof-toggle { font-weight: 700; }
+.local-proof [hidden] { display: none; }
+.fix-case-form, .fix-transfer, .fix-result { padding-top: .75rem; border-top: 1px solid var(--line); margin-top: .6rem; }
+.local-proof h4 { margin: .25rem 0 .55rem; }
+.fix-case-fields { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: .6rem; margin-bottom: .6rem; }
+.fix-case-fields fieldset { min-width: 0; margin: 0; border: 1px solid var(--line); border-radius: .5rem; }
+.fix-case-fields legend { font-weight: 700; }
+.local-proof .fix-case-field input, .fix-transfer textarea {
+  width: 100%; min-width: 0; padding: .48rem; color: var(--ink); border: 1px solid var(--line);
+  border-radius: .45rem; background: var(--paper);
+}
+.fix-transfer textarea { font: 12px/1.55 var(--mono); resize: vertical; }
+.fix-flow-actions { display: flex; flex-wrap: wrap; gap: .55rem; margin-top: .55rem; }
+@media (max-width: 580px) { .fix-case-fields { grid-template-columns: minmax(0,1fr); } }

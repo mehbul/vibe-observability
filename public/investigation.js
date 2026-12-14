@@ -289,6 +289,24 @@ const proofHex = (value, length) => typeof value === "string" &&
 const proofKeys = (o, keys) => o && typeof o === "object" && !Array.isArray(o) &&
   Object.keys(o).length === keys.length && keys.every(k => Object.hasOwn(o,k));
 export const localProofLimit = 8192;
+export const validLocalFixPath = path => typeof path === "string" && path.length<=100 &&
+  /^\/(?:[a-zA-Z0-9_-]+\/)*[a-zA-Z0-9_-]+$/.test(path);
+const localFixScalar = value => value===null || typeof value==="boolean" || Number.isFinite(value) ||
+  (typeof value==="string" && value.length<=120 && /^[ -~]*$/.test(value));
+const fixExpectation = value => proofKeys(value,["status","value"]) && Number.isInteger(value.status) &&
+  value.status>=200 && value.status<=599 && !(value.status>=300 && value.status<400) && localFixScalar(value.value);
+export function validLocalFixCase(spec) {
+  return !!(proofKeys(spec,["path","field","reproduces","fixed"]) && validLocalFixPath(spec.path) &&
+    typeof spec.field==="string" && /^[a-zA-Z_][a-zA-Z0-9_]{0,63}$/.test(spec.field) &&
+    fixExpectation(spec.reproduces) && fixExpectation(spec.fixed) &&
+    (spec.reproduces.status!==spec.fixed.status || spec.reproduces.value!==spec.fixed.value));
+}
+// Both the local CLI and browser hash the exact serialized reviewed case.
+export async function localFixCaseDigest(spec) {
+  if (!validLocalFixCase(spec)) throw new Error("Invalid local fix case.");
+  const bytes=await globalThis.crypto.subtle.digest("SHA-256",new TextEncoder().encode(JSON.stringify(spec)));
+  return Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,"0")).join("");
+}
 export function validFixBinding(b) {
   return !!(proofKeys(b, ["incident", "evidenceVersion", "repository", "badRevision"]) &&
     proofHex(b.incident, 24) && proofHex(b.evidenceVersion, 64) && proofHex(b.badRevision, 40) &&

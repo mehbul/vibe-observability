@@ -1,8 +1,7 @@
 import { execFileSync } from "node:child_process";
-import { createHash } from "node:crypto";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { validFixBinding } from "../public/investigation.js";
+import { localFixCaseDigest, validFixBinding } from "../public/investigation.js";
 import { readSpec, verifyFix } from "./verify-local-fix.js";
 
 function revision(directory) {
@@ -26,7 +25,7 @@ export async function proveIncident(request, badPort, candidatePort, badDirector
   const result = await verifyFix(request.case, badPort, candidatePort, { bad, candidate });
   return {
     type: "vibe-local-fix-report/v1", binding: request.binding, candidateRevision: candidate,
-    caseSha256: createHash("sha256").update(JSON.stringify(request.case)).digest("hex"),
+    caseSha256: await localFixCaseDigest(request.case),
     ...result,
   };
 }
