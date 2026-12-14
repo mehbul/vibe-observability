@@ -5,6 +5,7 @@ import { allowedFile, sha } from "../src/ci-provenance.js";
 import { replay } from "../src/model.js";
 
 const guidance = Object.freeze({
+  discovered: "Reported E1 location matches the approved build and the evidence pin held. This is not proof of root cause.",
   verified: "E1 matches the expected reported Git revision and line, the pin held, and the redacted fixture is valid.",
   configuration: "Supply an incident ID, local CI manifest, expected file and line, loopback URL, and reader token.",
   connection: "Start the local workspace and check its port. Redirects are not accepted.",
@@ -19,23 +20,33 @@ const guidance = Object.freeze({
   evidence_changed: "Evidence changed during verification. Refresh the incident and recheck the intended E1.",
   fixture_invalid: "The pinned response did not contain a valid matching redacted fixture.",
 });
-const report = (code) => ({version:1, verified:code==="verified", code, message:guidance[code]});
+const report = (code) => ({version:1, verified:["verified","discovered"].includes(code), code, message:guidance[code]});
 const maxBytes = 256 * 1024;
 const hex = (s,n) => typeof s === "string" && s.length===n && /^[a-f0-9]+$/.test(s);
-function settings(env, incident) {
+export function reviewedSources(files) {
+  if (!Array.isArray(files) || !files.length || files.length>16) return null;
+  const reviewed=new Map();
+  for(const f of files) {
+    if (!allowedFile(f?.path) || !Number.isSafeInteger(f.lines) || f.lines<1 || f.lines>999999 ||
+        reviewed.has(f.path)) return null;
+    reviewed.set(f.path,f.lines);
+  }
+  return reviewed;
+}
+function settings(env, incident, reviewed) {
   const {VIBE_VERIFY_WORKSPACE:base,VIBE_READ_TOKEN:token,VIBE_EXPECTED_REPOSITORY:repository,
     VIBE_EXPECTED_COMMIT:commit,VIBE_EXPECTED_SERVICE:service,VIBE_EXPECTED_RELEASE:release,
-    VIBE_EXPECTED_FILE:file,VIBE_EXPECTED_LINE:line} = env;
+    VIBE_EXPECTED_FILE:file,VIBE_EXPECTED_LINE:line,VIBE_EXPECTED_ROUTE:route,VIBE_EXPECTED_METHOD:method} = env;
   if (!hex(incident,24) ||
       !/^http:\/\/127\.0\.0\.1(?::[1-9]\d{0,4})?(?:\/env\/staging)?\/?$/.test(base ?? "") ||
       !/^[!-~]{32,256}$/.test(token ?? "") || !/^[A-Za-z0-9][A-Za-z0-9-]{0,38}\/[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}$/.test(repository ?? "") ||
       !sha.test(commit ?? "") || !/^[a-z][a-z0-9-]{0,47}$/.test(service ?? "") ||
-      !/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,47}$/.test(release ?? "") || !allowedFile(file) ||
-      !/^[1-9]\d{0,5}$/.test(line ?? "")) return null;
+      !/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,47}$/.test(release ?? "") ||
+      (!reviewed && (!allowedFile(file) || !/^[1-9]\d{0,5}$/.test(line ?? "")))) return null;
   try { new URL(base); } catch { return null; }
   const prefix=base.replace(/\/$/,"");
   return {url:prefix+"/api/v1/incidents/"+incident,staging:prefix.endsWith("/env/staging"),
-    token,repository,commit,service,release,file,line:Number(line)};
+    token,repository,commit,service,release,file,line:Number(line),route,method};
 }
 
 async function read(url, token, pin) {
@@ -61,8 +72,14 @@ async function read(url, token, pin) {
   } finally {void reader.cancel().catch(()=>{});}
 }
 
-export async function checkFirstApp(env, incident) {
-  const cfg=settings(env,incident);
+export const checkFirstApp = (env, incident) => inspect(env,incident);
+export function discoverFirstApp(env, incident, files) {
+  const reviewed=reviewedSources(files);
+  return reviewed ? inspect(env,incident,reviewed) : Promise.resolve(report("configuration"));
+}
+async function inspect(env,incident,reviewed) {
+  const cfg=settings(env,incident,reviewed);
+  const mappedState=(code)=>reviewed ? {...report(code),received:true} : report(code);
   if (!cfg) return report("configuration");
   try {
     const anonymous=await read(cfg.url);
@@ -75,22 +92,27 @@ export async function checkFirstApp(env, incident) {
         !Array.isArray(first.events) || !Array.isArray(first.sources)) return report("unavailable");
     const event=first.events[0], source=first.sources.find(s=>s.ref==="E1");
     if (event?.ref!=="E1" || event.service!==cfg.service || event.release!==cfg.release ||
+        (cfg.route && event.route!==cfg.route) || (cfg.method && event.method!==cfg.method) ||
         cfg.staging!==(first.environment==="staging")) return report("wrong_scope");
-    if (!source || source.status==="unknown") return report("source_unknown");
+    if (!source || source.status==="unknown") return mappedState("source_unknown");
     if (source.repository?.toLowerCase()!==cfg.repository.toLowerCase() || source.commit!==cfg.commit)
-      return report("source_mismatch");
-    if (source.status!=="reported_ci_frame") return report("commit_only");
-    const href="https://github.com/"+source.repository+"/blob/"+cfg.commit+"/"+cfg.file+"#L"+cfg.line;
-    if (source.location?.path!==cfg.file || source.location.line!==cfg.line || source.href!==href)
-      return report("source_mismatch");
+      return mappedState("source_mismatch");
+    if (source.status!=="reported_ci_frame") return mappedState("commit_only");
+    const {path,line}=source.location??{};
+    const href="https://github.com/"+source.repository+"/blob/"+cfg.commit+"/"+path+"#L"+line;
+    if (source.href!==href || (reviewed
+      ? !Number.isSafeInteger(line) || line<1 || line>(reviewed.get(path)??0)
+      : path!==cfg.file || line!==cfg.line)) return mappedState("source_mismatch");
     const checked=await read(cfg.url,cfg.token,first.evidenceVersion);
-    if ([404,409].includes(checked.status)) return report("evidence_changed");
+    if ([404,409].includes(checked.status)) return mappedState("evidence_changed");
     if (checked.status!==200 || !checked.body) return report("unavailable");
-    if (checked.body.id!==incident || checked.body.evidenceVersion!==first.evidenceVersion) return report("evidence_changed");
+    if (checked.body.id!==incident || checked.body.evidenceVersion!==first.evidenceVersion) return mappedState("evidence_changed");
     try {
       const {events}=replay(checked.body.bundle);
-      if (events[0].status!==event.status || events[0].method!==event.method) return report("fixture_invalid");
-    } catch { return report("fixture_invalid"); }
+      if (events[0].status!==event.status || events[0].method!==event.method) return mappedState("fixture_invalid");
+    } catch { return mappedState("fixture_invalid"); }
+    if (reviewed) return {...report("discovered"),received:true,
+      location:{path,line,commit:cfg.commit}};
     return report("verified");
   } catch {return report("connection");}
 }

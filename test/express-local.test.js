@@ -14,11 +14,12 @@ test("rehearsal guide creates a separate private kit without touching the app", 
   const dir=mkdtempSync(join(tmpdir(),"vibe-express-kit-"));t.after(()=>rmSync(dir,{recursive:true,force:true}));
   const root=join(dir,"app");mkdirSync(root);
   writeFileSync(join(root,"package.json"),'{"dependencies":{"express":"^5.2.1"}}\n');
+  writeFileSync(join(root,"helper.js"),"export function run() { return 1; }\n");
   writeFileSync(join(root,"route.js"),"throw new Error('fixture');\n");
   const git=(...args)=>execFileSync("git",["-C",root,...args],{encoding:"utf8",stdio:["ignore","pipe","ignore"]}).trim();
   git("init","-q");git("add",".");git("-c","user.name=Fixture","-c","user.email=fixture@example.invalid","-c","commit.gpgsign=false","commit","-qm","Fixture");
   const out=join(dir,"private kit");
-  const options={checkout:root,out,repository:"fixture/app",service:"express-app",release:"local-1",route:"/orders/:id",file:"route.js",port:"17001"};
+  const options={checkout:root,out,repository:"fixture/app",service:"express-app",release:"local-1",route:"/orders/:id",file:["route.js","helper.js"],port:"17001"};
   assert.throws(()=>prepareExpress({...options,out:join(root,"kit")}),/outside/);
   assert.throws(()=>prepareExpress({...options,route:"/a?secret=y"}),/approved/);
   assert.throws(()=>prepareExpress({...options,method:"HEAD"}),/approved/);
@@ -32,7 +33,9 @@ test("rehearsal guide creates a separate private kit without touching the app", 
   assert.equal(app.VIBE_EXPRESS_CONFIG,join(out,"probe.json"));
   assert.deepEqual(Object.keys(app).sort(),["VIBE_EXPRESS_CONFIG","VIBE_INGEST_TOKEN"]);
   assert.equal(new Set([workspace.VIBE_READ_TOKEN,workspace.VIBE_INGEST_TOKEN,workspace.VIBE_DEPLOY_TOKEN]).size,3);
-  assert.equal(JSON.parse(readFileSync(join(out,"manifest.json"))).commit,git("rev-parse","HEAD"));
+  const manifest=JSON.parse(readFileSync(join(out,"manifest.json")));
+  assert.equal(manifest.commit,git("rev-parse","HEAD"));
+  assert.deepEqual(manifest.files.map(f=>f.path),["route.js","helper.js"]);
   assert.throws(()=>prepareExpress(options),{code:"EEXIST"});
 });
 
@@ -58,6 +61,8 @@ test("route rehearsal forwards the original error and only queues bounded, finis
     for(let i=0;i<2;i++) probe.onError(error,req,res,err=>assert.equal(err,error));
     if(end) res.emit("finish");
   };
+  const statusOnly=new EventEmitter();statusOnly.statusCode=503;
+  probe.begin({method:"GET"},statusOnly,()=>{});statusOnly.emit("finish");
   emit("GET",404);emit("POST",502);emit("GET",502,false);
   for(let i=0;i<20;i++) emit("GET",502);
   const summary=await probe.idle();

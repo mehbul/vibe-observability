@@ -6,7 +6,7 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs, parseEnv } from "node:util";
 import { loopbackOrigin, serviceName, releaseName, routeTemplate, methods } from "../src/express-local.js";
-import { checkFirstApp } from "./check-first-app.js";
+import { checkFirstApp, discoverFirstApp, reviewedSources } from "./check-first-app.js";
 import { buildManifest } from "./ci-deployment.js";
 import { registerCiDeployment } from "../src/sdk.js";
 
@@ -36,7 +36,9 @@ export function prepareExpress({checkout,out,repository,service,release,route,me
   if (realpathSync(git("rev-parse","--show-toplevel"))!==root || git("status","--porcelain","--untracked-files=all"))
     throw new Error("Prepare from the clean Git root at the exact test revision. Commit the reviewed route wiring locally first.");
   const commit=git("rev-parse","--verify","HEAD^{commit}");
-  const manifest=buildManifest({checkout:root,commit,repository,service,release,paths:[file]});
+  const paths=Array.isArray(file)?file:[file];
+  if(paths.length>16)throw new Error("Review at most 16 tracked JS/TS files.");
+  const manifest=buildManifest({checkout:root,commit,repository,service,release,paths});
   const token=()=>randomBytes(32).toString("hex");
   const read=token(),write=token(),deploy=token(),config=join(destination,"probe.json");
   mkdirSync(destination,{mode:0o700});
@@ -60,12 +62,13 @@ export async function registerExpress(directory) {
   return registerCiDeployment(loopbackOrigin(env.VIBE_ENDPOINT),env.VIBE_DEPLOY_TOKEN,manifest);
 }
 
-export async function checkExpress(directory,line) {
+async function inspectExpress(directory,line) {
   const env=parseEnv(readFileSync(join(directory,"reader.env"),"utf8"));
   const config=JSON.parse(readFileSync(join(directory,"probe.json"),"utf8"));
   const manifest=JSON.parse(readFileSync(join(directory,"manifest.json"),"utf8"));
-  if (!/^[!-~]{32,256}$/.test(env.VIBE_READ_TOKEN??"") || manifest.files?.length!==1 ||
-      !/^[1-9][0-9]{0,5}$/.test(line) || Number(line)>manifest.files[0].lines)
+  if (!/^[!-~]{32,256}$/.test(env.VIBE_READ_TOKEN??"") || !reviewedSources(manifest.files) ||
+      (line!==undefined && (manifest.files.length!==1 || !/^[1-9][0-9]{0,5}$/.test(line) ||
+      Number(line)>manifest.files[0].lines)))
     throw new Error("Invalid local check settings.");
   const workspace=loopbackOrigin(config.workspace);
   const result=await fetch(workspace+"api/v1/incidents",{headers:{authorization:"Bearer "+env.VIBE_READ_TOKEN},
@@ -75,30 +78,34 @@ export async function checkExpress(directory,line) {
   if (data?.demo!==false || data.incidents?.length!==1 || data.nextCursor)
     return {version:1,verified:false,code:"single_incident_required",
       message:"Trigger one known failure in the prepared workspace. Use the explicit first-app checker for a workspace with multiple incidents."};
-  return checkFirstApp({...env,VIBE_VERIFY_WORKSPACE:workspace,VIBE_EXPECTED_REPOSITORY:manifest.repository,
+  const expectation={...env,VIBE_VERIFY_WORKSPACE:workspace,VIBE_EXPECTED_REPOSITORY:manifest.repository,
     VIBE_EXPECTED_COMMIT:manifest.commit,VIBE_EXPECTED_SERVICE:manifest.service,VIBE_EXPECTED_RELEASE:manifest.release,
-    VIBE_EXPECTED_FILE:manifest.files[0].path,VIBE_EXPECTED_LINE:line},data.incidents[0].id);
+    VIBE_EXPECTED_ROUTE:config.route,VIBE_EXPECTED_METHOD:config.method};
+  return line===undefined ? discoverFirstApp(expectation,data.incidents[0].id,manifest.files) :
+    checkFirstApp({...expectation,VIBE_EXPECTED_FILE:manifest.files[0].path,VIBE_EXPECTED_LINE:line},data.incidents[0].id);
 }
+export const checkExpress = (directory,line) => inspectExpress(directory,line);
+export const discoverExpress = directory => inspectExpress(directory);
 const guide=fileURLToPath(import.meta.url);
 const pathKeys=["checkout","out","repository","service","release","route","method","file","port"];
 if(process.argv[1] && pathToFileURL(process.argv[1]).href===import.meta.url) {
   try {
     const [command,...args]=process.argv.slice(2);
     if(command==="prepare") {
-      const {values}=parseArgs({args,options:Object.fromEntries(pathKeys.map(k=>[k,{type:"string"}]))});
+      const {values}=parseArgs({args,options:Object.fromEntries(pathKeys.map(k=>[k,{type:"string",multiple:k==="file"}]))});
       const result=prepareExpress(values);
       console.log(JSON.stringify({...result,steps:[
         "Start src/server.js with the generated workspace.env.",
         "Run this guide's register command for the new kit.",
         "Start the existing Express app with app.env; trigger the opted-in route.",
-        "Run this guide’s check command with the expected original source line.",
+        "Run this guide’s discover command to see the reported source location.",
       ]}));
     } else if(command==="register" && args.length===1) {
       const result=await registerExpress(args[0]);console.log(result.duplicate?"Already registered.":"Registered the local build.");
-    } else if(command==="check" && args.length===2) {
-      const result=await checkExpress(args[0],args[1]);console.log(JSON.stringify(result));
+    } else if((command==="check" && args.length===2) || (command==="discover" && args.length===1)) {
+      const result=command==="discover" ? await discoverExpress(args[0]) : await checkExpress(args[0],args[1]);console.log(JSON.stringify(result));
       if(!result.verified)process.exitCode=1;
-    } else console.log("Usage: node "+guide+" prepare --checkout PATH --out NEW_PATH --repository OWNER/REPO --service NAME --release LABEL --route /path --file FILE [--method GET] [--port 3000]\nOr: node scripts/guide-express.js register KIT; node scripts/guide-express.js check KIT LINE");
+    } else console.log("Usage: node "+guide+" prepare --checkout PATH --out NEW_PATH --repository OWNER/REPO --service NAME --release LABEL --route /path --file FILE [--method GET] [--port 3000]\nOr: node scripts/guide-express.js register KIT; node scripts/guide-express.js discover KIT (or check KIT LINE for a one-file kit)");
   } catch {
     console.error("Express rehearsal setup failed. Check the documented flags, clean Express 5 checkout, unused kit directory and local workspace readiness.");
     process.exitCode=1;

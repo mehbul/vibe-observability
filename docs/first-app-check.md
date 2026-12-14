@@ -2,7 +2,7 @@
 
 Vibe's workshop proves that Vibe runs. This check answers a different question: **did a failure from my instrumented application reach my private workspace, and does its latest event point to the build and line I expected?**
 
-For a fresh **Express 5** service, start with the [guided local kit](express-local.md). For another service or an existing workspace, use the explicit incident check below.
+For a fresh **Express 5** service, start with [guided discovery](express-local.md) when you don't know the file or line. For another service or an existing workspace, use the explicit incident check below.
 
 ## Before you run it
 

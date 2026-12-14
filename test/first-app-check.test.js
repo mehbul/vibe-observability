@@ -8,7 +8,7 @@ import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {pathToFileURL} from "node:url";
 import {test} from "node:test";
-import {checkFirstApp} from "../scripts/check-first-app.js";
+import {checkFirstApp,discoverFirstApp} from "../scripts/check-first-app.js";
 import {buildManifest} from "../scripts/ci-deployment.js";
 import {startFixtureWorkspace} from "../scripts/fixture-workspace.js";
 import {capture,captureSourceFrame,registerCiDeployment,send} from "../src/sdk.js";
@@ -62,6 +62,23 @@ test("real local app failure yields a verifiable source link without exposing pr
     VIBE_EXPECTED_LINE:"2"};
   const run=(override={},id=incident)=>checkFirstApp({...env,...override},id);
   assert.equal((await run()).code,"verified");
+  const discover=(files=manifest.files,extra={})=>discoverFirstApp({
+    ...env,VIBE_EXPECTED_FILE:undefined,VIBE_EXPECTED_LINE:undefined,
+    VIBE_EXPECTED_ROUTE:"/checkout",VIBE_EXPECTED_METHOD:"POST",...extra,
+  },incident,files);
+  const discovered=await discover([...manifest.files,{path:"src/router.js",lines:20}]);
+  assert.equal(discovered.code,"discovered");
+  assert.equal(discovered.received,true);
+  assert.deepEqual(discovered.location,{path:file,line:2,commit});
+  for(const files of [[{path:"src/router.js",lines:20}],[{path:file,lines:1}]]) {
+    const out=await discover(files);
+    assert.equal(out.code,"source_mismatch");
+    assert.equal(out.received,true);
+    assert.equal(out.location,undefined);
+  }
+  for(const files of [[...manifest.files,...manifest.files],Array.from({length:17},(_,i)=>({path:"x"+i+".js",lines:3}))])
+    assert.equal((await discover(files)).code,"configuration");
+  assert.equal((await discover(manifest.files,{VIBE_EXPECTED_ROUTE:"/wrong"})).code,"wrong_scope");
   assert.equal((await run({VIBE_READ_TOKEN:workspace.write})).code,"wrong_credential");
   assert.equal((await run({VIBE_EXPECTED_LINE:"3"})).code,"source_mismatch");
   assert.equal((await run({VIBE_EXPECTED_COMMIT:"a".repeat(40)})).code,"source_mismatch");
@@ -81,6 +98,9 @@ test("real local app failure yields a verifiable source link without exposing pr
   newer.occurredAt=new Date(Date.parse(failure.occurredAt)+25).toISOString();
   assert.equal((await send(workspace.url,workspace.write,newer)).incident,incident);
   assert.equal((await run()).code,"commit_only");
+  const fallback=await discover();
+  assert.equal(fallback.code,"commit_only");assert.equal(fallback.received,true);
+  assert.equal(fallback.location,undefined);
 });
 
 test("checker stops on anonymous access, redirects, and changed evidence",async t=>{
