@@ -5,7 +5,12 @@ with the local demo for fictional evidence, or start an [Express rehearsal](expr
 to investigate a real local failure. If private, give the bridge only a reader
 credential via its environment. Never paste a credential into an agent prompt.
 
-## Paste this after reviewing the private brief
+## Select a playbook or paste your own prompt
+
+If your client shows [Vibe MCP prompts](telemetry.md#choose-a-vibe-playbook-in-a-compatible-client),
+choose **Investigate an incident** or **Review a fix verification**. For a
+reviewed brief supply its incident ID and evidence version. Other clients
+can use the same read-only tools and paste the following instructions.
 
 ```text
 Investigate the reviewed Vibe incident using the supplied MCP arguments. Keep

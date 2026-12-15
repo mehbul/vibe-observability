@@ -113,3 +113,22 @@ If the object is absent, the reason is unknown (including on older workspace
 versions). These are read-only hints. The MCP bridge cannot register builds or
 change workspace settings. If the evidence pin is stale, stop and follow
 `refresh_brief` before using source guidance.
+
+
+#### Choose a Vibe playbook in a compatible client
+
+The bridge advertises two user-selectable [MCP prompt templates](https://modelcontextprotocol.io/specification/2025-11-25/server/prompts).
+They are plain instructions, not tools or automations: listing or fetching one
+does not contact the workspace, start a model, or run a local command.
+
+- `vibe_investigate` starts with a scoped search if no incident is selected.
+  Pass `incidentId` for an intentional latest read, or pass both `incidentId`
+  and `expectedEvidenceVersion` from a reviewed brief for a pinned read.
+- `vibe_verify_fix` requires both arguments. It stops on stale evidence or
+  absent authorization/case and points to a reviewed localhost check. It
+  never marks a fix as verified just because a source link exists.
+
+Select a template in a client that exposes MCP prompts. Other clients can
+still use the unchanged tools and the [copyable playbook](agent-first-session.md).
+Never use credentials as prompt arguments. The client the user chooses may
+send the resulting prompt or MCP evidence to its own model provider.

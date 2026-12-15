@@ -1,8 +1,8 @@
 # Vibe Observability
 
-**AI-native production debugging for developers who build with coding agents.**
+**Go from a failed request to a verified local fix.**
 
-Vibe Observability is an open-source observability and debugging platform for people shipping software with Claude Code, Codex, Cursor, Google Antigravity, and similar tools. It helps a developer go from “something broke” to a useful explanation, a reproducible path, and a safe fix without having to become an observability specialist first.
+Vibe Observability is an open-source debugging workbench for developers using coding agents. See the request, the trace, and what shipped, then hand off the exact evidence you reviewed. Confirm the fix with a real localhost test against the intended Git revisions. Core analysis needs no account or model API key.
 
 **First release candidate.** A working incident inbox with optional isolated production and staging with structured failures, trace evidence, a read-only coding-agent interface and offline fixture replay.
 
@@ -22,9 +22,9 @@ npm run replay -- ~/Downloads/vibe-fixture.json
 
 The demo requires no account, dependency install or inference key. For an already-shipped fixture, run `npm run replay -- fixtures/example.json`.
 
-![Fictional checkout incident with the investigation composer, cited findings, and evidence timeline](docs/images/incident-workspace.png)
+![Fictional checkout incident with the investigation composer, cited findings, and evidence timeline](docs/images/workbench-v2.jpg)
 
-[Mobile workstation](docs/images/workstation-mobile.png) · [Agent brief preview](docs/images/agent-brief.png) · [Design system](DESIGN.md) · [Private Cloudflare staging](docs/staging.md)
+[Mobile workstation](docs/images/workbench-mobile-v2.jpg) · [Agent brief preview](docs/images/agent-brief.png) · [Design system](DESIGN.md) · [Private Cloudflare staging](docs/staging.md)
 
 ## Run it with your own app
 
@@ -46,6 +46,7 @@ Use the Node SDK to capture a failed request and its child spans. Each private w
 - [Pinned Codex skill bootstrap and review](docs/skills.md)
 - [Resume checkpoint and test commands](docs/checkpoint.md)
 - [Incident-to-fix benchmark: Vibe vs logs + Git](docs/incident-to-fix-benchmark.md)
+- [Competitive roadmap: Datadog, Coralogix and Sentry](docs/market-roadmap.md)
 - [Market and industry release gates](docs/market-release-gates.md)
 - [Customer evidence, competitor comparison, and local roadmap](docs/market-research-2026-12.md) · [December agent workflow review](docs/market-agent-workflows-2026-12.md)
 - [Instrumented release traffic and HTTP 5xx rates](docs/release-traffic.md)
@@ -62,12 +63,12 @@ Vibe Observability aims to make production debugging feel natural in both a dash
 - **Start from the symptom.** Search or describe an error in plain language and find related logs, traces, requests, and deployments.
 - **Explain with evidence.** Summaries link back to the events and code context that support them; the product should distinguish evidence from hypotheses.
 - **Reproduce locally.** Turn a production issue into a shareable, privacy-aware debugging bundle with the relevant request context.
-- **Work where code is written.** Offer agent-friendly context through documented APIs and MCP, with integrations for Claude Code, Codex, Cursor, and Google Antigravity.
+- **Work where code is written.** Offer agent-friendly context through documented APIs and MCP, for coding agents that support MCP.
 - **Keep operators in control.** Use least-privilege access, explicit data retention, redaction, and human approval before any production-changing action.
 
 ## First release scope
 
-A structured intake event contains a failing request and up to eight typed child spans. The inbox groups related failures across releases. Selecting a group shows recent trace evidence, a deterministic investigation with citations, and a separate hypothesis to check. An optional MCP server lets a coding agent discover groups and inspect their evidence. The redacted bundle preserves a synthetic timing and status pattern for offline replay.
+A structured intake event contains a failing request and up to eight typed child spans. The inbox groups related failures across releases. Selecting a group shows recent trace evidence, a deterministic investigation with citations, and a separate hypothesis to check. An optional MCP server lets a coding agent discover groups, inspect their evidence, and use investigation and verification playbooks in compatible clients. The redacted bundle preserves a synthetic timing and status pattern for offline replay.
 
 ## Design principles
 

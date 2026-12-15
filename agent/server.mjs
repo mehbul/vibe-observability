@@ -1,3 +1,4 @@
+import { getIncidentPrompt, incidentPrompts } from "./incident-prompts.mjs";
 import {
   investigate,
   validQuestion,
@@ -10,6 +11,8 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import {
   ListToolsRequestSchema,
   CallToolRequestSchema,
+  GetPromptRequestSchema,
+  ListPromptsRequestSchema,
   McpError,
   ErrorCode,
 } from "@modelcontextprotocol/sdk/types.js";
@@ -129,8 +132,11 @@ function invalid() {
 }
 const server = new Server(
   { name: "vibe-observability", version: "0.1.0" },
-  { capabilities: { tools: {} } },
+  { capabilities: { tools: {}, prompts: {} } },
 );
+server.setRequestHandler(ListPromptsRequestSchema, () => ({ prompts: incidentPrompts }));
+server.setRequestHandler(GetPromptRequestSchema, ({ params }) => getIncidentPrompt(params.name, params.arguments));
+
 server.setRequestHandler(ListToolsRequestSchema, () => ({
   tools: definitions,
 }));

@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { config, makeServer } from "../src/server.js";
 import { exerciseEvidencePin } from "./evidence-pin.test.mjs";
 import { exerciseSourceDiagnosis } from "./source-diagnosis.test.mjs";
+import { exerciseIncidentPrompts } from "./incident-prompts.test.mjs";
 
 const http = makeServer(config({}, true));
 http.listen(0, "127.0.0.1");
@@ -107,3 +108,5 @@ try {
 }
 await exerciseEvidencePin();
 await exerciseSourceDiagnosis();
+
+await exerciseIncidentPrompts();

@@ -1070,6 +1070,15 @@ function renderDetail(d, row) {
   const body = el("div", undefined, "incident-body");
   const analysis = el("section", undefined, "analysis");
   const composer = el("div", undefined, "composer");
+  const evidenceJump = el("a", "Jump to evidence", "evidence-jump");
+  evidenceJump.href = "#incident-evidence";
+  evidenceJump.addEventListener("click", (event) => {
+    const target = $("incident-evidence");
+    if (!target) return;
+    event.preventDefault();
+    target.focus();
+    target.scrollIntoView({ block: "start" });
+  });
   composer.append(
     heading(
       "Investigation",
@@ -1116,6 +1125,10 @@ function renderDetail(d, row) {
     form.append(toggle);
   }
   const results = el("div", undefined, "results");
+  const latestQuestion = el("div", undefined, "latest-question");
+  const latestQuestionText = el("p");
+  latestQuestion.hidden = true;
+  latestQuestion.append(el("span", "You asked"), latestQuestionText);
   const meta = el("div", undefined, "run-meta");
   const runStatus = el("span", "Snapshot ready", "run-status");
   runStatus.setAttribute("aria-live", "polite");
@@ -1130,17 +1143,20 @@ function renderDetail(d, row) {
   renderFindings(findings, answer);
   const modelStatus = el("p", undefined, "local-model-status");
   modelStatus.setAttribute("aria-live", "polite");
-  results.append(meta, modelStatus, findings);
+  results.append(latestQuestion, meta, modelStatus, findings);
   let pending = false;
   form.onsubmit = async (evt) => {
     evt.preventDefault();
     if (pending) return;
     const input = question.value;
+    latestQuestionText.textContent = input.trim();
+    latestQuestion.hidden = !latestQuestionText.textContent;
     answer = investigate(d.events, d.context, input);
     modelStatus.textContent = "";
     renderFindings(findings, answer);
-    runStatus.textContent = answer.observations.length
-      ? `Analysis complete · ${answer.observations.length} observations`
+    const count = answer.observations.length;
+    runStatus.textContent = count
+      ? `Analysis complete · ${count} ${count === 1 ? "observation" : "observations"}`
       : "Analysis complete · evidence limits";
     if (!d.localModel || !useModel.checked) return;
     pending = true;
@@ -1183,7 +1199,7 @@ function renderDetail(d, row) {
       submit.removeAttribute("aria-disabled");
     }
   };
-  composer.append(form);
+  composer.append(form, evidenceJump);
   analysis.append(composer, results);
   analysis.append(waterfallCard(d.waterfall));
   if (d.comparison) analysis.append(compareRequests(d.comparison));
@@ -1197,6 +1213,9 @@ function renderDetail(d, row) {
       `Latest ${d.events.length} of ${row.count} failures · UTC`,
     ),
   );
+  const evidenceTitle = ledger.querySelector("h3");
+  evidenceTitle.id = "incident-evidence";
+  evidenceTitle.tabIndex = -1;
   if (d.events.some((event) => event.ref === "E1")) {
     const diagnostic = renderSourceDiagnosis(d.sourceDiagnosis);
     if (diagnostic) ledger.append(diagnostic);
