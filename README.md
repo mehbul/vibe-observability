@@ -45,6 +45,7 @@ Use the Node SDK to capture a failed request and its child spans. Each private w
 - [In-app regression alerts](docs/regression-alerts.md) and [optional signed webhook relay](docs/alert-relay.md)
 - [Pinned Codex skill bootstrap and review](docs/skills.md)
 - [Resume checkpoint and test commands](docs/checkpoint.md)
+- [Incident-to-fix benchmark: Vibe vs logs + Git](docs/incident-to-fix-benchmark.md)
 - [Market and industry release gates](docs/market-release-gates.md)
 - [Customer evidence, competitor comparison, and local roadmap](docs/market-research-2026-12.md) · [December agent workflow review](docs/market-agent-workflows-2026-12.md)
 - [Instrumented release traffic and HTTP 5xx rates](docs/release-traffic.md)
