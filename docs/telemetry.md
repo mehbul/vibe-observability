@@ -68,6 +68,8 @@ Example client configuration using fictional demo data:
 
 The client can call `list_incidents` with an optional substring, then `investigate_incident` with the returned ID. A list returns up to 25 items per page. Pass the returned `nextCursor` as `cursor` with the same query to continue. The investigation returns observations, hypotheses, and the evidence needed to check each reference. Tool calls can disclose those results to the coding agent you configure. No credential or matching workspace data is sent to an inference provider by Vibe itself.
 
+For an example you can give directly to a coding agent, see the [first-session playbook](agent-first-session.md).
+
 ### Keep your coding agent on the evidence you reviewed
 
 On Node, **Preview agent brief** includes a JSON argument block for the local `investigate_incident` MCP tool. Pass it as written (incident `id` and `expectedEvidenceVersion`; you can add a `question`). The pin represents the retained evidence, cohort samples and configured source locations you reviewed. If they change, MCP reports `evidence_changed` and returns no replacement evidence under the old references. If the incident expired or the server cannot check the pin, MCP reports `evidence_unavailable`. Ask for a refreshed brief rather than retrying without the pin. Unpinned calls remain available to intentionally inspect the latest incident.
