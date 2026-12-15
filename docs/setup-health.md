@@ -16,6 +16,8 @@ The output is JSON with the completed stages and the first blocker. It never inc
 | Intake | `no_matching_failure`, `wrong_release_or_scope`, `workspace_not_fresh` | An event was retained for the kit's route, method and release. Absence doesn't tell you whether the app ran, skipped a status-only 5xx, failed to enqueue or was rejected upstream. Check the route and the probe's local counters, then retry a synthetic throw or rejection that finishes as a 5xx. |
 | Source | `source_unknown`, `commit_only`, `source_mismatch`, `evidence_changed`, `source_verified` | The reported source is checked against the exact build, reviewed paths and evidence pin. If only the commit is known, add the missing approved helper to a fresh kit rather than guessing. |
 
+The [incident source diagnostic](source-diagnosis.md) separately interprets the latest retained failure for the workspace and MCP.
+
 The doctor reads bounded kit files and performs only local GET requests. It uses the reader credential only after an anonymous check, never sends the ingest or deploy token, and writes no events, configuration or source. It cannot prove an ingest credential works until a matching event is already visible; it diagnoses only the small rehearsal workspace, not a busy production inbox. If the listing is paged, it refuses to infer from an incomplete page.
 
 ## Market reference and validation

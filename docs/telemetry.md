@@ -93,3 +93,23 @@ these read-only tools did not run a test or change code. For actual verification
 use a [reviewed local fix case](local-fix-verification.md). A stale or
 unavailable pin instead returns an error with `nextStep: "refresh_brief"` and
 no replacement evidence. Do not remove the pin to work around the error.
+
+#### Source-link diagnosis
+
+`investigate_incident` may return an optional `sourceDiagnosis` object for
+the latest captured request (`E1`), both in structured MCP data and in the
+equivalent JSON text. Use its nested `nextStep` as advice; the investigation's
+top-level `nextStep` is unchanged.
+
+| `sourceDiagnosis.code` | `sourceDiagnosis.nextStep` | Meaning or next action |
+| --- | --- | --- |
+| `source_linked` | `review_reported_line` | Review the reported line in the pinned evidence. It does not prove cause or a fix. |
+| `mapping_not_configured` | `check_source_configuration` | Ask the operator to check source mapping for this service and release. |
+| `build_not_registered` | `register_observed_release` | Ask the operator to register the observed release and its exact revision. |
+| `frame_unavailable` | `check_frame_capture` | Check that the failure captured a usable frame for the registered build. Do not guess a line. |
+| `source_unavailable` | `review_source_setup` | Review the [source setup](source-diagnosis.md) before assuming why a link is missing. |
+
+If the object is absent, the reason is unknown (including on older workspace
+versions). These are read-only hints. The MCP bridge cannot register builds or
+change workspace settings. If the evidence pin is stale, stop and follow
+`refresh_brief` before using source guidance.

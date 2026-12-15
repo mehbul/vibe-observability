@@ -4,6 +4,7 @@ import {
   questionLimit,
 } from "../public/investigation.js";
 import { validEvidenceVersion } from "../src/evidence-pin.js";
+import { projectSourceDiagnosis, sourceDiagnosisSchema } from "./source-diagnosis.mjs";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import {
@@ -40,7 +41,7 @@ const definitions = [
   {
     name: "investigate_incident",
     description:
-      "Investigate an incident with cited evidence, request cohorts and configured source connections. When using an agent brief, pass its expectedEvidenceVersion; if that evidence changed or is unavailable, ask for a refreshed brief rather than retrying without it.",
+      "Investigate an incident with cited evidence, request cohorts and configured source connections. When available, sourceDiagnosis advises on the source link for E1. When using an agent brief, pass its expectedEvidenceVersion; if that evidence changed or is unavailable, ask for a refreshed brief rather than retrying without it.",
     inputSchema: {
       type: "object",
       properties: {
@@ -61,11 +62,12 @@ const definitions = [
     type: "object",
     required: ["nextStep"],
     properties: {
+      ...(t.name === "investigate_incident" ? { sourceDiagnosis: sourceDiagnosisSchema } : {}),
       nextStep: {
         type: "string",
         enum: t.name === "list_incidents"
           ? ["select_incident", "continue_search", "refine_search"]
-          : ["review_evidence"],
+          : ["review_evidence", "refresh_brief"],
       },
     },
   },
@@ -188,12 +190,14 @@ server.setRequestHandler(CallToolRequestSchema, async ({ params }) => {
         releaseTraffic,
         waterfall,
         sources,
+        sourceDiagnosis: diagnosis,
         evidenceVersion,
       } = await read("/" + args.id, expected);
       // Older server versions ignore the header. Never use their unpinned result
       // when an agent explicitly asks for evidence from a brief.
       if (expected && evidenceVersion !== expected)
         return evidenceError("evidence_unavailable");
+      const sourceDiagnosis = projectSourceDiagnosis(diagnosis);
       result = {
         id,
         title,
@@ -210,6 +214,7 @@ server.setRequestHandler(CallToolRequestSchema, async ({ params }) => {
         ...(releaseTraffic ? { releaseTraffic } : {}),
         ...(waterfall ? { waterfall } : {}),
         ...(sources === undefined ? {} : { sources }),
+        ...(sourceDiagnosis ? { sourceDiagnosis } : {}),
         ...investigate(events, context, args.question),
       };
     } else invalid();

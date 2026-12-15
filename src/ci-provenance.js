@@ -82,14 +82,38 @@ export function registrationPlan(body, scope, catalog) {
   };
 }
 
+const sourceNextStep = Object.freeze({
+  source_linked: "review_reported_line",
+  mapping_not_configured: "check_source_configuration",
+  build_not_registered: "register_observed_release",
+  frame_unavailable: "check_frame_capture",
+  source_unavailable: "review_source_setup",
+});
+
+// Describe only what the current read can establish about the newest request.
+function withSourceDiagnosis(detail, result, sourceMap, scope, registrations) {
+  const event=detail.events[0];
+  if (event?.ref!=="E1" || sourceMap?.fictional) return result;
+  const source=result.sources?.find(item=>item.ref==="E1");
+  const inScope=scope?.service===event.service;
+  let code;
+  if (Number.isSafeInteger(source?.location?.line) && source.location.line>0) code="source_linked";
+  else if (source?.reason==="conflicting_provenance") code="source_unavailable";
+  else if (inScope && !registrations?.has(event.release) && !source?.commit) code="build_not_registered";
+  else if (inScope && source?.status==="registered_commit") code="frame_unavailable";
+  else if (source?.commit) code="source_unavailable";
+  else code="mapping_not_configured";
+  return {...result,sourceDiagnosis:{code,nextStep:sourceNextStep[code]}};
+}
+
 // Resolve within the current environment and the configured CI trust scope only.
 // A separately authenticated operator mapping never silently overrules a conflict.
 export async function incidentSources(detail, sourceMap, scope, execute) {
   const manual = sourceConnections(detail, sourceMap);
-  if (!scope) return manual;
+  if (!scope) return withSourceDiagnosis(detail, manual, sourceMap);
   const items = [...detail.events, ...detail.context.filter(v => v.type === "deployment")];
   const labels = [...new Set(items.filter(v => v.service === scope.service).flatMap(v => v.type === "deployment" ? [v.release, v.previousRelease] : [v.release]))];
-  if (!labels.length) return manual;
+  if (!labels.length) return withSourceDiagnosis(detail, manual, sourceMap, scope);
   const rows = await execute({
     statements: [["SELECT release,repository,commit_sha,files FROM ci_deployments WHERE service=? AND repository=? AND release IN ("+labels.map(()=>"?").join(",")+")", [scope.service,scope.repository,...labels]]],
     result: ([r]) => r
@@ -97,7 +121,7 @@ export async function incidentSources(detail, sourceMap, scope, execute) {
   const matches = new Map(rows.map(r => [r.release, r]));
   const prior = (item, label) => sourceMap?.mapped.get(JSON.stringify([item.service,label]));
   const conflict = (registered, fallback) => fallback && (fallback.repository.toLowerCase() !== registered.repository.toLowerCase() || fallback.commit !== registered.commit_sha);
-  return { sources: items.map((item, i) => {
+  const result = { sources: items.map((item, i) => {
     const unknown = {ref:item.ref,status:"unknown"};
     const row = item.service === scope.service ? matches.get(item.release) : null;
     if (!row) return manual.sources?.[i] ?? unknown;
@@ -121,4 +145,5 @@ export async function incidentSources(detail, sourceMap, scope, execute) {
       ...(from && from !== commit ? {releaseDiff:{previousRelease:item.previousRelease,release:item.release,previousCommit:from,href:base+"/compare/"+from+".."+commit}} : {})
     };
   }) };
+  return withSourceDiagnosis(detail, result, sourceMap, scope, matches);
 }

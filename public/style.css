@@ -856,6 +856,24 @@ footer {
   }
 }
 
+.source-diagnosis {
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: #283850;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.source-diagnosis h4,
+.source-diagnosis p {
+  margin: 0 0 4px;
+}
+.source-diagnosis a {
+  color: inherit;
+  text-decoration: underline;
+}
+
 .source-evidence {
   overflow-wrap: anywhere;
 }

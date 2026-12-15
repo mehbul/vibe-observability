@@ -272,6 +272,47 @@ def live(browser, folder):
         href = "https://github.com/internal-example/private-checkout/blob/" + mapping[0]["commit"] + "/src/payments/gateway-client.ts#L84"
         expect(source).to_have_attribute("href", href)
         expect(source).to_have_attribute("rel", "noreferrer")
+        expect(page.get_by_role("region", name="Source link diagnostic")).to_have_count(0)
+        # Feed the optional API contract through the real browser renderer.
+        # Keep this separate from the mapped case used for local fix proof.
+        diagnosis_page = browser.new_page(
+            viewport={"width": 320, "height": 740},
+            http_credentials={"username": "viewer", "password": read},
+        )
+        detail_pattern = re.compile(r"/api/v1/incidents/[a-f0-9]{24}$")
+        variant = {}
+        def source_snapshot(route):
+            response = route.fetch()
+            data = response.json()
+            data.pop("sources", None)
+            data.update(variant)
+            route.fulfill(response=response, json=data)
+        diagnosis_page.route(detail_pattern, source_snapshot)
+        cards = (
+            ("mapping_not_configured", "for this failure's service and release", "Set up source mapping"),
+            ("build_not_registered", "no registered build", "Register the observed release"),
+            ("frame_unavailable", "no usable stack frame", "Check how frames are captured"),
+            ("source_unavailable", "could not safely match", "Review source setup"),
+        )
+        for code, message, label in cards:
+            variant["sourceDiagnosis"] = {"code": code, "nextStep": "not-rendered.example"}
+            diagnosis_page.goto(url)
+            warning = diagnosis_page.get_by_role("region", name="Source link diagnostic")
+            expect(warning).to_be_visible()
+            expect(warning.get_by_role("heading")).to_have_text("No exact source line for E1")
+            expect(warning).to_contain_text(message)
+            expect(warning.get_by_role("link", name=label)).to_have_attribute(
+                "href", "https://github.com/mehbul/vibe-observability/blob/main/docs/source-diagnosis.md#" + code.replace("_", "-")
+            )
+            expect(warning).not_to_contain_text("not-rendered.example")
+        assert diagnosis_page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        audit(diagnosis_page, "missing source link diagnosis")
+        for code in ("source_linked", "unknown_future_code"):
+            variant["sourceDiagnosis"] = {"code": code}
+            diagnosis_page.goto(url)
+            expect(diagnosis_page.get_by_role("heading", name="Upstream timeout")).to_be_visible()
+            expect(diagnosis_page.get_by_role("region", name="Source link diagnostic")).to_have_count(0)
+        diagnosis_page.close()
         proof = page.get_by_role("region", name="Verify a fix locally")
         # Start the disclosure keyboard flow without a preceding modal focus restore.
         proof.get_by_role("button",name="Verify a fix locally").press("Enter")

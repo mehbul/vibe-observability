@@ -61,6 +61,7 @@ export async function checkCi({url,read,write,deploy}) {
     const route="/api/v1/incidents/"+first.incident;
     const get=async(path=route,extra={})=>fetch(url+path,{headers:{...headers(read),...extra}});
     const detail=await (await get()).json();
+    assert.deepEqual(detail.sourceDiagnosis,{code:"source_linked",nextStep:"review_reported_line"});
     const [source]=detail.sources;
     assert.equal(source.status,"reported_ci_frame");
     assert.equal(source.href,`https://github.com/${repository}/blob/${revision}/${path}#L2`);
@@ -79,14 +80,18 @@ export async function checkCi({url,read,write,deploy}) {
     for (const candidate of [captureSourceFrame(error,{...scope,commit:"a".repeat(40)}),{...frame,line:500},null]) {
       const fresh=capture({...data,sourceFrame:candidate}); fresh.occurredAt=new Date(Date.parse(event.occurredAt)+100*(++offset)).toISOString();
       await send(url,write,fresh);
-      const [source]=(await (await get()).json()).sources;
+      const current=await (await get()).json();
+      assert.deepEqual(current.sourceDiagnosis,{code:"frame_unavailable",nextStep:"check_frame_capture"});
+      const [source]=current.sources;
       assert.equal(source.status,"registered_commit");
       assert.ok(!source.location);assert.equal(source.href,`https://github.com/${repository}/commit/${revision}`);
     }
     assert.equal((await get(route,{"Vibe-Evidence-Version":detail.evidenceVersion})).status,409);
     const unknown=capture({...data,release:"v2.8.0",sourceFrame:frame}); unknown.occurredAt=new Date(Date.parse(event.occurredAt)+1000).toISOString();
     await send(url,write,unknown);
-    assert.deepEqual((await (await get()).json()).sources[0],{ref:"E1",status:"unknown"});
+    const unregistered=await (await get()).json();
+    assert.deepEqual(unregistered.sources[0],{ref:"E1",status:"unknown"});
+    assert.deepEqual(unregistered.sourceDiagnosis,{code:"build_not_registered",nextStep:"register_observed_release"});
     return {revision,path,incident:first.incident};
   } finally { rmSync(root,{recursive:true,force:true}); }
 }

@@ -126,6 +126,44 @@ function sourceLabel(source) {
   );
 }
 
+// Only display known, bounded diagnosis text and links. A raw source field
+// or an unrecognized backend code cannot introduce an action in the UI.
+const sourceDiagnosisCopy = {
+  mapping_not_configured: [
+    "No source mapping is configured for this failure's service and release.",
+    "Set up source mapping",
+    "mapping-not-configured",
+  ],
+  build_not_registered: [
+    "The latest failure's release has no registered build.",
+    "Register the observed release",
+    "build-not-registered",
+  ],
+  frame_unavailable: [
+    "A release commit is known, but the latest failure has no usable stack frame.",
+    "Check how frames are captured",
+    "frame-unavailable",
+  ],
+  source_unavailable: [
+    "Vibe could not safely match the latest failure to a source line.",
+    "Review source setup",
+    "source-unavailable",
+  ],
+};
+
+function renderSourceDiagnosis(diagnosis) {
+  const code = diagnosis?.code;
+  if (typeof code !== "string" || !Object.hasOwn(sourceDiagnosisCopy, code)) return null;
+  const [message, label, helpAnchor] = sourceDiagnosisCopy[code];
+  const block = el("section", undefined, "source-diagnosis");
+  block.setAttribute("aria-label", "Source link diagnostic");
+  const help = el("a", label);
+  help.href = "https://github.com/mehbul/vibe-observability/blob/main/docs/" + "source-diagnosis.md#" + helpAnchor;
+  help.rel = "noreferrer";
+  block.append(el("h4", "No exact source line for E1"), el("p", message), help);
+  return block;
+}
+
 function sourceTarget(source) {
   const { repository, commit, location } = source;
   return `${repository}@${commit}${location ? ` · ${location.path}${location.line ? `:${location.line}` : ""}` : ""}`;
@@ -1159,6 +1197,10 @@ function renderDetail(d, row) {
       `Latest ${d.events.length} of ${row.count} failures · UTC`,
     ),
   );
+  if (d.events.some((event) => event.ref === "E1")) {
+    const diagnostic = renderSourceDiagnosis(d.sourceDiagnosis);
+    if (diagnostic) ledger.append(diagnostic);
+  }
   const timeline = [...d.events, ...(d.context ?? [])].sort(
     (a, b) => b.occurred - a.occurred,
   );

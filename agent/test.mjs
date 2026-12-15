@@ -5,6 +5,7 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 import { fileURLToPath } from "node:url";
 import { config, makeServer } from "../src/server.js";
 import { exerciseEvidencePin } from "./evidence-pin.test.mjs";
+import { exerciseSourceDiagnosis } from "./source-diagnosis.test.mjs";
 
 const http = makeServer(config({}, true));
 http.listen(0, "127.0.0.1");
@@ -105,3 +106,4 @@ try {
   await new Promise((resolve) => http.close(resolve));
 }
 await exerciseEvidencePin();
+await exerciseSourceDiagnosis();
