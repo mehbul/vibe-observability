@@ -13,6 +13,10 @@ const assets = new Map(
     ["/app.js", ["app.js", "text/javascript"]],
     ["/investigation.js", ["investigation.js", "text/javascript"]],
     ["/waterfall-view.js", ["waterfall-view.js", "text/javascript"]],
+    ["/import-sentry", ["import-sentry.html", "text/html"]],
+    ["/sentry-import.css", ["sentry-import.css", "text/css"]],
+    ["/sentry-case.js", ["sentry-case.js", "text/javascript"]],
+    ["/sentry-import-ui.js", ["sentry-import-ui.js", "text/javascript"]],
     ["/style.css", ["style.css", "text/css"]],
   ].map(([route, [file, type]]) => [
     route,

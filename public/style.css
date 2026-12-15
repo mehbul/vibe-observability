@@ -1072,3 +1072,12 @@ footer {
 .fix-transfer textarea { font: 12px/1.55 var(--mono); resize: vertical; }
 .fix-flow-actions { display: flex; flex-wrap: wrap; gap: .55rem; margin-top: .55rem; }
 @media (max-width: 580px) { .fix-case-fields { grid-template-columns: minmax(0,1fr); } }
+
+.sentry-import-link {
+  display: inline-flex; align-items: center; min-height: 38px; padding: 5px 10px;
+  font-weight: 650; text-underline-offset: 4px;
+}
+@media (max-width: 740px) {
+  .intro { flex-wrap: wrap; }
+  .intro > div:first-child { flex-basis: 100%; }
+}

@@ -35,3 +35,14 @@ Use the system sans stack for prose and the local monospace stack for timestamps
 - Progress reflects the actual step. Deterministic answers are immediate. An explicitly requested local-model run has pending, ready and fallback messages. The answer shows sample scope, and each citation opens and focuses an evidence entry.
 - Review the agent brief in a keyboard-accessible dialog before copying or saving it. The brief can include internal labels. The redacted JSON fixture has a separate action and privacy boundary.
 - Use semantic headings, visible focus, explicit labels, accessible live feedback and touch-friendly actions. Preserve a 320 CSS pixel layout. Keep the app local with system fonts, vanilla CSS and JavaScript, the shipped read-only APIs, and no external visual resources.
+
+## Local import workstation
+
+The Sentry import screen uses the same Vibe typography, cobalt labels and
+quiet review surfaces, with a two-step prepare/review layout. A human never
+needs to send the original file to a coding agent. The evidence rail shows
+reported facts and limits before the copy and download actions. The exact
+handoff is available in a read-only disclosure; there is no automatic send.
+Inputs invalidate previous results, completion moves focus to the review
+heading, and at phone widths the cards stack in reading order. “Unverified”
+is written in text, not signaled by color alone.

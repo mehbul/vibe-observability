@@ -34,6 +34,10 @@ try {
     "style.css",
     "investigation.js",
     "waterfall-view.js",
+    "import-sentry.html",
+    "sentry-import.css",
+    "sentry-case.js",
+    "sentry-import-ui.js",
   ]) {
     copy("public/" + name, "assets/" + name);
   }

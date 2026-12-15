@@ -2,8 +2,26 @@
 
 Keep Sentry as your monitor. Vibe can turn a single saved Sentry error event
 into a small JSON case for an agent working in your local repository. The
-importer runs offline; it needs Node 24, but no Vibe server, API key, model
-account, or dependencies.
+importer needs no Sentry API key or model account.
+
+## In the workbench
+
+Open **Import Sentry event** from the incident workspace. Choose a saved raw
+event JSON file or try the fictional example. If you want a location or
+release comparison, expand the optional controls and specify the paths or
+revision you have reviewed. Choose **Build case**, then review the evidence
+and preview the exact handoff. You can copy the agent instructions plus case
+or download only the case JSON.
+
+Once the screen loads, parsing and case creation run entirely in the browser.
+The screen makes no network requests while you work and does not save a
+draft. The file name may appear in your browser's file picker, but not in the
+case. The exact shared parser and schema are also used by the terminal
+command. The case is not a Vibe workspace record or an MCP incident.
+
+## In the terminal
+
+The offline CLI uses Node 24 but needs no Vibe server or dependencies.
 
 1. Open a specific error event inside its issue and view its raw JSON next to
    the event ID ([Sentry instructions](https://www.sentry.help/en/articles/13964224-where-can-i-find-the-json-of-my-event)).

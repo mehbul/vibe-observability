@@ -16,6 +16,34 @@ review](market-agent-workflows-2026-12.md) for additional competitors.
 | Agent interfaces | [MCP tools](https://docs.datadoghq.com/mcp_server/tools/) and [Bits MCP/API/CLI](https://docs.datadoghq.com/bits_ai/bits_investigation/mcp_api_cli/) support broad queries, existing investigations, triggers and steering with permission. | [MCP](https://coralogix.com/docs/user-guides/mcp-server/overview/) can query, render logs/charts/traces and opt into [Olly](https://coralogix.com/docs/user-guides/olly/) investigations. [Release notes](https://coralogix.com/docs/user-guides/release-notes/mcp-server/) show newer field discovery and downloadable evidence. | [Sentry MCP](https://mcp.sentry.dev/) gives coding agents application evidence; [Seer](https://docs.sentry.io/api/seer/) includes fix workflows. | Generic chat and MCP aren't advantages by themselves. Ship user-selected, provider-free investigation and verification playbooks. Preserve pins, stale stops and read-only tool scope. |
 | Governance, cost and platform | [Planning and setup](https://docs.datadoghq.com/administrators_guide/plan/) documents platform organization, tagging and collection decisions; wider infrastructure/database/security products exist. | [TCO Optimizer](https://coralogix.com/docs/user-guides/account-management/tco-optimizer/) and [quota rules](https://coralogix.com/docs/user-guides/account-management/payment-and-billing/quota-rules/) expose ingest/usage policy. | [Product walkthrough](https://docs.sentry.io/product/) documents projects, notifications, Relay and provider integrations. | Vibe has scoped credentials, bounded retention and quotas. Hosted Access, persistence and restore remain gates; do not claim enterprise governance, SIEM or hosted readiness. |
 
+## December 15: make the handoff easy to try
+
+[Datadog Error Tracking Explorer](https://docs.datadoghq.com/logs/error_tracking/explorer/)
+organizes grouped errors with stack context and ownership, while its
+[suspect commits](https://docs.datadoghq.com/tracing/error_tracking/suspect_commits/)
+link errors to possible changes. [Coralogix Cases](https://coralogix.com/docs/user-guides/cases/working-with-cases/)
+surfaces evidence for triage and lets users pivot into signals; [Olly can act
+on cases](https://coralogix.com/docs/user-guides/olly/manage-cases/).
+[Sentry issue details](https://docs.sentry.io/product/issues/issue-details/)
+already surfaces rich debugging evidence and allows viewing a specific event's JSON.
+These are reasons to preserve evidence and review steps, not to reproduce every
+dashboard or grant an agent broad write access.
+
+Vibe now has a [local Sentry handoff in the browser and terminal](sentry-import.md).
+The first buyer can keep their monitor and start with one file, then review
+what leaves the browser before a coding agent sees it. The import does not
+sync, attest a release, or claim verification. This lowers the steps to try
+Vibe; it does not yet establish independent adoption or speed.
+
+Next measure the same task against **raw Sentry export + the same coding
+agent**: time from opening the issue to the first usable case, time to the
+correct deployed source line, time to a reviewed local reproduction, and
+any unintended data disclosure or false verification. Use independent
+target developers, synthetic or authorized data, and a wrong-build or
+missing-frame control. Only add further vendor inputs or automate sync if
+trial friction points to that need. Do not require users to switch their
+monitoring stack.
+
 ## First buyer and what we build
 
 Start with a solo developer or small team debugging a server regression with a

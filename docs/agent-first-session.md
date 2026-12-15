@@ -35,10 +35,10 @@ If several incidents match, don't pick a candidate silently.
 
 ## Starting with a Sentry event instead?
 
-Use the [offline Sentry importer](sentry-import.md) to make a minimized JSON
-case, and give the coding agent only the reviewed case and authorized local
-checkout. This is a separate handoff: it has no Vibe incident ID or evidence
-pin, and the workspace MCP tools cannot resolve its S1–S3 references.
+Use **Import Sentry event** in the workbench or the [offline CLI](sentry-import.md)
+to make a minimized JSON case. Give the coding agent only the reviewed case and
+authorized local checkout. This handoff has no Vibe incident ID or evidence pin,
+and the workspace MCP tools cannot resolve its S1–S3 references.
 
 ## Finish the loop locally
 

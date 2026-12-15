@@ -47,6 +47,87 @@ def audit(page, scenario):
     assert not violations, (scenario, violations)
     print(f"axe-core: {scenario} passed.")
 
+def sentry_import(browser, url, token=None, widths=(1440, 320)):
+    fixture = Path("fixtures/sentry-event.example.json")
+    source = "src/checkout.js"
+    event = json.loads(fixture.read_text())
+    event["exception"]["values"][0]["value"] = "PRIVATE_EXCEPTION_NEVER_SHARE"
+    event["user"] = {"email": "PRIVATE_OTHER_NEVER_SHARE@example.invalid"}
+    payload = {"name": "PRIVATE_FILENAME.json", "mimeType": "application/json",
+               "buffer": json.dumps(event).encode()}
+    expected = json.loads(subprocess.check_output(
+        ["node", "scripts/import-sentry.js", str(fixture), "--source", source,
+         "--revision", event["release"]], text=True))
+    for width in widths:
+        context = browser.new_context(viewport={"width":width, "height":840},
+                                      permissions=["clipboard-read", "clipboard-write"],
+                                      http_credentials={"username":"viewer","password":token} if token else None)
+        page = context.new_page()
+        page.goto(url)
+        page.get_by_role("link", name="Import Sentry event").click()
+        expect(page.get_by_role("heading", name="Bring a Sentry error into Vibe")).to_be_visible()
+        expect(page.locator('meta[http-equiv="Content-Security-Policy"]')).to_have_attribute(
+            "content", re.compile("connect-src 'none'"))
+        requests, errors = [], []
+        page.on("request", lambda request: requests.append(request.url))
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        context.set_offline(True)
+        build = page.get_by_role("button", name="Build case")
+        file = page.get_by_label("Sentry event JSON")
+        status = page.locator("#import-status")
+        panel = page.locator("#case-output")
+        page.get_by_role("button", name="Try an example").press("Enter")
+        expect(status).to_contain_text("Fictional example")
+        expect(page.get_by_role("heading", name="Agent case")).to_be_focused()
+        expect(panel).to_contain_text("Unverified. No test was run.")
+        file.set_input_files(payload)
+        expect(panel).to_be_hidden()
+        build.click()
+        expect(panel).to_contain_text("Location withheld")
+        page.get_by_text("Optional: include reviewed code evidence").click()
+        page.get_by_label("Approved repository paths, one per line").fill(source)
+        revision = page.get_by_label("Reviewed Git SHA")
+        revision.fill(event["release"])
+        build.click()
+        expect(panel).to_contain_text("src/checkout.js:34")
+        expect(panel).to_contain_text("Deployment is not verified.")
+        expect(panel).not_to_contain_text("PRIVATE_")
+        page.get_by_text("Preview the exact agent handoff").click()
+        handoff = page.get_by_label("Agent instructions and case JSON")
+        assert json.loads(handoff.input_value().split("\n\n", 1)[1]) == expected
+        assert "PRIVATE_" not in handoff.input_value()
+        page.get_by_role("button", name="Copy agent handoff").click()
+        expect(status).to_have_text("Agent handoff copied.")
+        assert page.evaluate("navigator.clipboard.readText()") == handoff.input_value()
+        with page.expect_download() as download:
+            page.get_by_role("button", name="Download case JSON").click()
+        assert download.value.suggested_filename == "vibe-sentry-case.json"
+        assert json.loads(download.value.path().read_text()) == expected
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        audit(page, f"Sentry import review {width}px")
+        revision.fill("f" * 40)
+        expect(panel).to_be_hidden()
+        build.click()
+        expect(panel).to_contain_text("Label does not match the reviewed SHA.")
+        file.set_input_files({"name":"bad.json","mimeType":"application/json","buffer":b'{ PRIVATE_'})
+        build.click()
+        expect(status).to_have_text("The event must be valid UTF-8 JSON.")
+        expect(panel).to_be_hidden()
+        expect(handoff).to_have_value("")
+        file.set_input_files({"name":"large.json","mimeType":"application/json","buffer":b" " * (512 * 1024 + 1)})
+        build.click()
+        expect(status).to_have_text("The event must be at most 512 KiB.")
+        page.get_by_role("button", name="Clear").click()
+        expect(file).to_have_value("")
+        expect(revision).to_have_value("")
+        expect(panel).to_be_hidden()
+        assert not requests, requests
+        assert not errors, errors
+        assert page.evaluate("localStorage.length === 0 && sessionStorage.length === 0")
+        context.close()
+    print("Sentry workbench: no post-load network requests; CLI parity, withholding, clipboard, download and reflow passed.")
+
+
 def demo(browser, url, folder, token=None):
     for width, height in [(1440, 920), (390, 844), (320, 740)]:
         context = browser.new_context(viewport={"width": width, "height": height},
@@ -495,9 +576,11 @@ if __name__ == "__main__":
         try:
             with launch(["npm", "run", "demo"], {}) as url:
                 demo(browser, url, folder)
+                sentry_import(browser, url)
             token=secrets.token_hex(32)
             with launch(["node","test/vercel-preview-host.mjs"],{"VERCEL_ENV":"preview","VIBE_PREVIEW_TOKEN":token}) as url:
                 demo(browser,url,folder,token)
+                sentry_import(browser, url, token, widths=(390,))
             live(browser, folder)
             catalog_pages(browser, folder)
             model_assisted(browser, folder)

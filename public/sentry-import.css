@@ -1,0 +1,42 @@
+.import-back { color: #f7faff; text-underline-offset: 4px; }
+.import-main { max-width: 1160px; padding-block: clamp(30px, 6vw, 82px); }
+.import-hero { max-width: 690px; margin-bottom: clamp(22px, 4vw, 42px); }
+.import-hero h1 { font-size: clamp(30px, 5vw, 46px); line-height: 1.1; letter-spacing: -.04em; margin: 8px 0 12px; }
+.import-hero p:last-child { font-size: 16px; color: var(--quiet); }
+.import-eyebrow, .import-step { color: var(--blue); font-weight: 700; letter-spacing: .06em; font-size: 12px; text-transform: uppercase; }
+.import-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, .93fr); gap: 18px; align-items: start; }
+.import-card {
+  background: var(--paper); border: 1px solid var(--line); border-radius: 18px;
+  padding: clamp(15px, 3vw, 27px); box-shadow: 0 14px 28px #1729410b;
+}
+.import-review { background: #f8faff; }
+.import-card h2 { margin: 4px 0 7px; font-size: 23px; letter-spacing: -.025em; }
+.import-copy, .import-help { color: var(--quiet); }
+.import-help { margin-top: 6px; font-size: 13px; }
+.import-card label { display: block; font-weight: 650; margin-top: 14px; margin-bottom: 5px; }
+.import-card input, .import-card textarea {
+  width: 100%; min-width: 0; min-height: 42px; padding: 8px 9px;
+  border: 1px solid var(--line-strong); border-radius: 9px; background: var(--paper); color: var(--ink);
+}
+.import-card textarea { resize: vertical; font-family: var(--mono); font-size: 13px; }
+.import-card input[type="file"] { border-style: dashed; }
+.import-card input[type="file"]::file-selector-button {
+  font: inherit; font-weight: 650; border: 0; border-radius: 5px; background: var(--blue-pale);
+  color: var(--blue); padding: 4px 8px; margin-inline-end: 8px;
+}
+.import-options { margin-top: 15px; padding: 10px 0; border-block: 1px solid var(--line); }
+.import-options summary { color: var(--blue); font-weight: 650; }
+.import-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+.import-actions button { min-height: 42px; border-radius: 9px; }
+.import-actions .import-primary { background: var(--navy); color: white; border-color: var(--navy); }
+.import-actions .import-primary:hover { background: var(--blue); }
+.import-status { min-height: 42px; padding: 9px 10px; border: 1px solid var(--line); border-radius: 8px; color: var(--ink); background: var(--paper); }
+.import-evidence { margin: 12px 0; }
+.import-evidence > div { padding: 9px 0; border-bottom: 1px solid var(--line); }
+.import-evidence dt { font-size: 12px; font-weight: 750; color: var(--quiet); }
+.import-evidence dd { margin: 3px 0 0; overflow-wrap: anywhere; }
+@media (max-width: 750px) { .import-grid { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 380px) {
+  .import-back { font-size: 12px; margin-left: 12px; }
+  .import-hero p:last-child { font-size: 14px; }
+}

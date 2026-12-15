@@ -95,6 +95,10 @@ const staticFiles = new Set([
   "/app.js",
   "/investigation.js",
   "/waterfall-view.js",
+  "/import-sentry",
+  "/sentry-import.css",
+  "/sentry-case.js",
+  "/sentry-import-ui.js",
 ]);
 const json = (data, status = 200, extra = {}) =>
   Response.json(data, { status, headers: { ...securityHeaders, ...extra } });

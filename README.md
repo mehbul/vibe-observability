@@ -30,7 +30,7 @@ The demo requires no account, dependency install or inference key. For an alread
 
 Use the Node SDK to capture a failed request and its child spans. Each private workspace uses an ingest credential for writers and a separate credential for readers. The Node service stores data in local SQLite. The hosted target runs the same workflow on Cloudflare Workers and D1. Both use the same grouping, quota and evidence rules. The local emulator and self-hosted entry points are covered by the verification suite.
 
-- [Already use Sentry? Turn one error event into an offline agent case](docs/sentry-import.md)
+- [Already use Sentry? Turn one error event into an offline agent case, in the workbench or CLI](docs/sentry-import.md)
 - [First private workspace](docs/setup.md)
 - [Separate production and staging environments](docs/environments.md)
 - [Onboard one existing Express 5 route without app code changes](docs/express-local.md) and [diagnose setup](docs/setup-health.md)

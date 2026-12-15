@@ -92,8 +92,12 @@ test("packaged function exposes no static files or credentials and denies every 
     [
       "app.js",
       "catalog.json",
+      "import-sentry.html",
       "index.html",
       "investigation.js",
+      "sentry-case.js",
+      "sentry-import-ui.js",
+      "sentry-import.css",
       "sources.json",
       "style.css",
       "waterfall-view.js",
@@ -118,6 +122,8 @@ test("packaged function exposes no static files or credentials and denies every 
     "/",
     "/app.js",
     "/waterfall-view.js",
+    "/import-sentry",
+    "/sentry-case.js",
     "/private/catalog.json",
     "/workstation?__vibe_path=api/v1/incidents",
   ])

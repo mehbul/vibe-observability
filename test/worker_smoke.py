@@ -15,6 +15,7 @@ import time
 import uuid
 
 from playwright.sync_api import expect, sync_playwright
+from browser_smoke import sentry_import
 
 
 def local_config(folder):
@@ -52,6 +53,7 @@ def main():
             with sync_playwright() as p:
                 api = p.request.new_context(base_url=url)
                 for protected in ("/", "/index.html", "/app.js", "/style.css", "/investigation.js",
+                                  "/import-sentry", "/sentry-case.js", "/sentry-import.css", "/sentry-import-ui.js",
                                   "/api/v1/incidents", "/api/v1/incidents/" + ("a" * 24),
                                   "/api/v1/incidents/" + ("a" * 24) + "/bundle"):
                     assert api.get(protected, max_redirects=0).status == 401, protected
@@ -185,6 +187,7 @@ def main():
                 projected=json.loads(subprocess.check_output(["node","scripts/replay.js",str(exported)],text=True))
                 assert projected["events"][0]["status"] == 504
                 assert api.get("/cdn-cgi/handler/scheduled?cron=17+%2A+%2A+%2A+%2A").ok
+                sentry_import(browser, url, read, widths=(390,))
                 browser.close()
                 api.dispose()
             print("Local Workers + D1: migrations, scopes, ingest, retry, conflict, browser evidence, fixture replay and cron invocation passed.")
