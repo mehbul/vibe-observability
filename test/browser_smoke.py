@@ -673,6 +673,8 @@ if __name__ == "__main__":
             with launch(["node","test/vercel-preview-host.mjs"],{"VERCEL_ENV":"preview","VIBE_PREVIEW_TOKEN":token}) as url:
                 demo(browser,url,folder,token)
                 sentry_import(browser, url, token, widths=(390,))
+            from browser_trace_lookup import trace_flow
+            trace_flow(browser)
             live(browser, folder)
             catalog_pages(browser, folder)
             model_assisted(browser, folder)

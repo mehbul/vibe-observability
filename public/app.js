@@ -1026,7 +1026,7 @@ function localProofPanel(d, getAnswer, record) {
   return section;
 }
 
-function renderDetail(d, row) {
+function renderDetail(d, row, pinned = false) {
   const panel = $("detail");
   panel.replaceChildren();
   let answer = investigate(d.events, d.context), fixReport = null;
@@ -1050,7 +1050,7 @@ function renderDetail(d, row) {
   );
   const facts = el("dl", undefined, "facts");
   for (const [name, value] of [
-    ["Occurrences", row.count],
+    [pinned ? "Sampled failures" : "Occurrences", row.count],
     ["Latest release", latest.release],
     ["Last seen", utc(latest.occurred)],
   ]) {
@@ -1062,9 +1062,10 @@ function renderDetail(d, row) {
     facts,
     handoff(d, () => answer, () => fixReport),
   );
-  if (d.lifecycle) incidentHeader.append(lifecyclePanel(d, row));
-  if (d.github) incidentHeader.append(githubPanel(d, row));
-  if (!overview.demo && d.evidenceVersion)
+  if (pinned) incidentHeader.append(el("p", "Exact trace match · pinned Vibe evidence", "trace-pinned-label"));
+  if (!pinned && d.lifecycle) incidentHeader.append(lifecyclePanel(d, row));
+  if (!pinned && d.github) incidentHeader.append(githubPanel(d, row));
+  if (!pinned && !overview.demo && d.evidenceVersion)
     incidentHeader.append(localProofPanel(d, () => answer, value => { fixReport = value; }));
   panel.append(incidentHeader);
   const body = el("div", undefined, "incident-body");
@@ -1333,6 +1334,8 @@ function emptyDetail() {
 }
 
 async function select(row, moveFocus = false) {
+  pinnedView = undefined;
+  $("trace-open").disabled = false;
   const request = ++generation;
   selected = row?.id;
   for (const b of $("list").querySelectorAll("button[data-id]"))
@@ -1359,6 +1362,116 @@ async function select(row, moveFocus = false) {
     if (request === generation) panel.setAttribute("aria-busy", "false");
   }
 }
+// The raw hint exists only in the form and a single private request body.
+let traceRequest, traceMatch, pinnedView;
+const traceInput = $("trace-hint");
+const traceStatus = $("trace-status");
+const traceOpen = $("trace-open");
+function forgetLookup() {
+  traceRequest?.abort();
+  traceRequest = undefined;
+  traceInput.value = "";
+  traceMatch = undefined;
+  traceOpen.hidden = true;
+  traceOpen.disabled = false;
+  $("trace-find").disabled = false;
+  traceStatus.textContent = "";
+}
+function setTraceLookupAvailable(available) {
+  $("trace-lookup").hidden = !available;
+  if (!available) forgetLookup();
+}
+$("trace-lookup").addEventListener("toggle", () => {
+  if (!$("trace-lookup").open) forgetLookup();
+});
+window.addEventListener("pagehide", forgetLookup);
+$("trace-lookup-form").addEventListener("submit", async event => {
+  event.preventDefault();
+  if ($("trace-lookup").hidden || traceRequest) return;
+  const hint = traceInput.value;
+  forgetLookup();
+  if (hint.length !== 32 || !/^[a-f0-9]{32}$/i.test(hint) || /^0+$/.test(hint)) {
+    traceStatus.textContent = "Enter one full 32-character hexadecimal trace ID.";
+    traceInput.focus();
+    return;
+  }
+  const controller = new AbortController();
+  traceRequest = controller;
+  $("trace-find").disabled = true;
+  traceStatus.textContent = "Checking this workspace…";
+  try {
+    const response = await fetch(apiUrl("imported-cases/trace-match"), {
+      method: "POST", credentials: "same-origin", cache: "no-store", redirect: "error",
+      headers: { "Content-Type": "application/json", "X-Vibe-Trace-Match": "1" },
+      signal: AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]),
+      body: JSON.stringify({ traceId: hint }),
+    });
+    if (!response.ok) throw new Error();
+    const match = await response.json();
+    if (traceRequest !== controller) return;
+    if (match?.state === "matched" &&
+        typeof match.incidentId === "string" && /^[a-f0-9]{24}$/.test(match.incidentId) &&
+        typeof match.evidenceVersion === "string" && /^[a-f0-9]{64}$/.test(match.evidenceVersion)) {
+      traceMatch = { incidentId: match.incidentId, evidenceVersion: match.evidenceVersion };
+      traceStatus.textContent = "One exact match. Open its pinned evidence to review it.";
+      traceOpen.hidden = false;
+    } else if (match?.state === "no_exact_match") {
+      traceStatus.textContent = "No exact match in retained failures in this workspace.";
+    } else throw new Error();
+  } catch {
+    if (traceRequest === controller)
+      traceStatus.textContent = "Couldn’t check this workspace. No search was run elsewhere.";
+  } finally {
+    if (traceRequest === controller) {
+      traceRequest = undefined;
+      $("trace-find").disabled = false;
+    }
+  }
+});
+async function openTraceEvidence(match, moveFocus = true) {
+  const request = ++generation;
+  const panel = $("detail");
+  pinnedView = match;
+  traceOpen.disabled = true;
+  panel.setAttribute("aria-busy", "true");
+  panel.replaceChildren(statePanel("Opening pinned evidence…", "Checking the snapshot from the exact trace match."));
+  try {
+    const response = await fetch(apiUrl("incidents/" + match.incidentId), {
+      credentials: "same-origin", cache: "no-store", redirect: "error",
+      headers: { "Vibe-Evidence-Version": match.evidenceVersion },
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!response.ok) throw new Error();
+    const detail = await response.json();
+    if (request !== generation) return;
+    if (detail?.id !== match.incidentId || detail?.evidenceVersion !== match.evidenceVersion ||
+        !detail.events?.length) throw new Error();
+    // No raw hint is passed to the incident or its agent brief.
+    const { localModel, ...safeDetail } = detail;
+    selected = match.incidentId;
+    renderList(overview.incidents);
+    renderDetail(safeDetail, { id: detail.id, count: detail.events.length }, true);
+    if (moveFocus) panel.querySelector("h2")?.focus({ preventScroll: window.innerWidth > 760 });
+    traceStatus.textContent = "Opened the exact pinned snapshot.";
+  } catch {
+    if (request !== generation) return;
+    traceMatch = undefined;
+    traceOpen.hidden = true;
+    const message = "The matched evidence changed or is unavailable. Check the trace again to get a new match.";
+    traceStatus.textContent = message;
+    panel.replaceChildren(statePanel("Pinned evidence unavailable", message));
+    if (moveFocus) traceInput.focus();
+  } finally {
+    if (request === generation) {
+      panel.setAttribute("aria-busy", "false");
+      traceOpen.disabled = false;
+    }
+  }
+}
+traceOpen.addEventListener("click", () => {
+  if (traceMatch && !traceOpen.disabled) void openTraceEvidence(traceMatch);
+});
+
 let alertRequest;
 async function showAlerts() {
   alertRequest?.abort();
@@ -1454,6 +1567,7 @@ async function loadPage(history, focusList = false) {
     );
     if (current !== listRequest) return;
     overview = data;
+    setTraceLookupAvailable(overview.traceMatchAvailable === true && !overview.demo);
     $("alerts-feed").hidden = !overview.alertFeedAvailable;
     if (!overview.alertFeedAvailable) {
       alertRequest?.abort();
@@ -1485,11 +1599,13 @@ async function loadPage(history, focusList = false) {
       overview.incidents.find((r) => r.id === selected) ??
       overview.incidents[0];
     if (focusList) $("list").querySelector("button")?.focus();
-    await select(target);
+    if (pinnedView) await openTraceEvidence(pinnedView, false);
+    else await select(target);
   } catch (e) {
     if (current !== listRequest || current.signal.aborted) return;
     ++generation;
     $("mode").textContent = "Disconnected";
+    setTraceLookupAvailable(false);
     renderEnvironments({});
     renderDeploymentRegistry(null);
     alertRequest?.abort();

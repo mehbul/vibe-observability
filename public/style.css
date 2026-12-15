@@ -1081,3 +1081,12 @@ footer {
   .intro { flex-wrap: wrap; }
   .intro > div:first-child { flex-basis: 100%; }
 }
+
+.trace-lookup { margin: 10px 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; }
+.trace-lookup summary { cursor: pointer; font-weight: 650; }
+.trace-lookup form { display: grid; gap: 6px; margin-top: 8px; }
+.trace-lookup input { max-width: 100%; min-width: 0; padding: 7px; }
+#trace-help, #trace-status { font-size: 13px; overflow-wrap: anywhere; }
+#trace-status:empty { display: none; }
+.trace-lookup button { min-height: 38px; }
+.trace-pinned-label { font-size: 13px; font-weight: 650; }

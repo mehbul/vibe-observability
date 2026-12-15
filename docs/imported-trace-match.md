@@ -5,6 +5,13 @@ The Sentry importer remains offline and does not automatically link incidents.
 This separate reader-only operation is for an operator who independently
 reviewed one exact trace ID from the event.
 
+In the normal private incident workspace, expand **Find incident by trace ID**.
+Enter a reviewed full ID, choose **Check for exact match**, then choose
+**Open matched evidence** if Vibe finds one exact, retained failure. The input is
+cleared as soon as you submit. The offline Sentry import screen has no lookup.
+If the pinned snapshot changes before you open it, Vibe stops rather than
+substituting the latest evidence.
+
 Use `POST /api/v1/imported-cases/trace-match` on your existing private
 workspace, or prefix it with `/env/staging` for its separately configured
 workspace. Send `Content-Type: application/json`, that workspace's reader

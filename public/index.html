@@ -53,6 +53,18 @@
               placeholder="Find an incident"
             /><kbd id="search-shortcut" aria-hidden="true">⌘ K</kbd></label
           >
+          <details id="trace-lookup" class="trace-lookup" hidden>
+            <summary>Find incident by trace ID</summary>
+            <form id="trace-lookup-form" autocomplete="off" novalidate>
+              <label for="trace-hint">Reviewed trace ID</label>
+              <input id="trace-hint" type="text" maxlength="128" spellcheck="false" autocomplete="off"
+                autocapitalize="off" aria-describedby="trace-help" />
+              <p id="trace-help">Enter the full 32-character hex ID from a trace you’ve reviewed. Vibe checks only this private workspace and doesn’t save the ID.</p>
+              <button id="trace-find" type="submit">Check for exact match</button>
+            </form>
+            <p id="trace-status" role="status" aria-live="polite"></p>
+            <button id="trace-open" type="button" hidden>Open matched evidence</button>
+          </details>
           <p class="meta" id="range" aria-live="polite"></p>
           <nav aria-label="Incident list" id="list"></nav>
           <div id="pages" hidden aria-label="Inbox pages">

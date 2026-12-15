@@ -119,6 +119,17 @@ def main():
                 expect(page.get_by_role("link", name="Staging")).to_have_attribute("aria-current", "page")
                 expect(page.get_by_role("link", name="Production")).to_have_attribute("href", "/")
                 expect(page.locator("#list").get_by_role("button")).to_have_count(1)
+                page.get_by_text("Find incident by trace ID", exact=True).click()
+                field = page.get_by_label("Reviewed trace ID")
+                field.fill(event["traceId"])
+                with page.expect_request("**/env/staging" + TRACE_MATCH) as scoped_request:
+                    page.get_by_role("button", name="Check for exact match").click()
+                assert scoped_request.value.post_data_json == trace_hint
+                expect(field).to_have_value("")
+                with page.expect_request("**/env/staging" + INBOX + "/" + incident) as scoped_open:
+                    page.get_by_role("button", name="Open matched evidence").click()
+                assert scoped_open.value.headers["vibe-evidence-version"] == stage_match.json()["evidenceVersion"]
+                expect(page.get_by_text("Exact trace match · pinned Vibe evidence")).to_be_visible()
                 assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
                 browser.close()
                 api.dispose()
