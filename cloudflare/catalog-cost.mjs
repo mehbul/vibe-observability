@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
 import { catalogFixture } from "../test/catalog-fixture.js";
-import { ingestPlan, overviewPlan } from "../src/queries.js";
+import { detailPlan, ingestPlan, overviewPlan } from "../src/queries.js";
+import { traceMatchCandidatePlan, traceMatchDetailPlan } from "../src/imported-trace-match.js";
 import { normalize } from "../src/model.js";
 import { signalPlan } from "../src/signals.js";
 import { capture, captureSuccess } from "../src/sdk.js";
@@ -94,6 +95,16 @@ try {
       miss: miss.rows,
     }),
   );
+  const trace = await db.prepare("SELECT trace,incident FROM events ORDER BY occurred DESC,id LIMIT 1").first();
+  const lookup = traceMatchCandidatePlan(trace.trace, options, now);
+  const lookupRows = await db.batch(lookup.statements.map(([sql, args]) => db.prepare(sql).bind(...args)));
+  assert.equal(lookup.result(lookupRows.map(row => row.results)), trace.incident);
+  assert(rowsRead(lookupRows) <= 32);
+  const tracePlan = traceMatchDetailPlan(trace.trace, trace.incident, options, now, detailPlan);
+  const traceRows = await db.batch(tracePlan.statements.map(([sql, args]) => db.prepare(sql).bind(...args)));
+  assert.equal(tracePlan.result(traceRows.map(row => row.results))?.id, trace.incident);
+  assert(rowsRead(traceRows.slice(0, 2)) <= 64); // additional lookup/witness, not the reused detail query
+  console.log(JSON.stringify({exactTraceLookup: rowsRead(lookupRows), traceMatchOverhead: rowsRead(traceRows.slice(0,2))}));
   const target = inputs[0];
   const cohortOptions = {
     ...options,

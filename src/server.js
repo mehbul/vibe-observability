@@ -11,6 +11,8 @@ import { isOtlp, otlpPlan, otlpError } from "./otel.js";
 import http from "node:http";
 import { randomBytes } from "node:crypto";
 import { pinEvidence, validEvidenceVersion } from "./evidence-pin.js";
+import { detailPlan } from "./queries.js";
+import { approveTraceMatchRequest, matchApprovedTraceHint, traceMatchPath } from "./imported-trace-match.js";
 import { trafficPlan } from "./release-traffic.js";
 import { refreshRegressionAlerts, alertFeedPlan } from "./regression-alerts.js";
 import { transitionPlan } from "./lifecycle.js";
@@ -238,7 +240,8 @@ function makeWorkspace(options) {
       const modelRoute =
         req.method === "POST" &&
         /^\/api\/v1\/incidents\/([a-f0-9]{24})\/hypotheses$/.exec(route);
-      if (otlp || (req.method !== "GET" && !modelRoute))
+      const traceMatch = route === traceMatchPath && req.method === "POST";
+      if (otlp || (req.method !== "GET" && !modelRoute && !traceMatch))
         throw new InputError("Method unavailable.", 405);
       if (route === deliveryPath && req.method === "GET") {
         authorizeDelivery(feedToken, req.headers.authorization ?? "", Boolean(req.headers.origin || req.headers["sec-fetch-site"]));
@@ -250,6 +253,26 @@ function makeWorkspace(options) {
           res.setHeader("WWW-Authenticate", environmentChallenge(environment, challenge));
           throw new InputError("Reader credential required.", 401);
         }
+      }
+      if (traceMatch) {
+        if (demo) throw new InputError("Resource unavailable.", 404);
+        approveTraceMatchRequest(
+          req.headers["x-vibe-trace-match"],
+          req.headers.origin,
+          req.headers["sec-fetch-site"],
+          ["http://" + host, "https://" + host],
+        );
+        const run = plan => store.execute(plan);
+        return json(200, await matchApprovedTraceHint(await payload(req), {
+          options: store,
+          now: store.clock(),
+          run,
+          detailPlan,
+          decorateSnapshot: async detail => ({
+            ...detail, ...await incidentSources(detail, sourceMap, options.deploy, run),
+          }),
+          pinKey,
+        }));
       }
       if (modelRoute) {
         const origin = req.headers.origin;

@@ -4,6 +4,7 @@ import { editIssue, githubTriage } from "../src/ownership.js";
 import { isOtlp, otlpPlan, otlpError } from "../src/otel.js";
 import { parseSourceMap } from "../src/source-map-core.js";
 import { pinEvidence, validEvidenceVersion } from "../src/evidence-pin.js";
+import { approveTraceMatchRequest, matchApprovedTraceHint, traceMatchPath } from "../src/imported-trace-match.js";
 import { trafficPlan } from "../src/release-traffic.js";
 import { signalPlan } from "../src/signals.js";
 import { refreshRegressionAlerts, alertFeedPlan } from "../src/regression-alerts.js";
@@ -221,7 +222,8 @@ export default {
           ),
         );
       }
-      if (otlp || req.method !== "GET")
+      const traceMatch = path === traceMatchPath && req.method === "POST";
+      if (otlp || (req.method !== "GET" && !traceMatch))
         throw new InputError("Method unavailable.", 405);
       if (path === deliveryPath) {
         authorizeDelivery(workerFeedToken(env), auth, req.headers.has("origin") || req.headers.has("sec-fetch-site"));
@@ -232,7 +234,29 @@ export default {
         return json({ error: "Reader credential required." }, 401, {
           "WWW-Authenticate": environmentChallenge(environment, challenge),
         });
+      if (traceMatch) {
+        approveTraceMatchRequest(
+          req.headers.get("x-vibe-trace-match"),
+          req.headers.get("origin"),
+          req.headers.get("sec-fetch-site"),
+          [url.origin],
+        );
+      }
       await verifyDbScope(env.DB, environment);
+      if (traceMatch) {
+        const scopedRun = plan => run(env.DB, plan);
+        const sourceMap = workerSourceMap(env.VIBE_SOURCE_MAP_JSON);
+        return json(await matchApprovedTraceHint(await parseEvent(req), {
+          options,
+          now: Date.now(),
+          run: scopedRun,
+          detailPlan,
+          decorateSnapshot: async detail => ({
+            ...detail, ...await incidentSources(detail, sourceMap, deploy, scopedRun),
+          }),
+          pinKey: env.VIBE_READ_TOKEN,
+        }));
+      }
       if (path === "/api/v1/alerts") return json(await run(env.DB, alertFeedPlan(options, Date.now())));
       if (staticFiles.has(path)) {
         // Static assets never need the authorization header.

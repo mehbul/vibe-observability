@@ -73,6 +73,10 @@ The Sentry release label by itself never identifies either checkout.
 For optional [direct import of one Sentry Cloud event](sentry-direct-import.md),
 use the separate read-only CLI and open its minimized JSON in the workbench.
 
+Optionally [link a reviewed exact trace to a retained private incident](imported-trace-match.md).
+This is a separate, explicit reader request; it never adds the trace ID
+to the redacted case, export, or agent handoff.
+
 ## In the terminal
 
 The offline CLI uses Node 24 but needs no Vibe server or dependencies.

@@ -15,6 +15,7 @@ import subprocess
 PREFIX = "/env/staging"
 INBOX = "/api/v1/incidents"
 DELIVERY = "/api/v1/alerts/delivery"
+TRACE_MATCH = "/api/v1/imported-cases/trace-match"
 
 
 def main():
@@ -56,6 +57,8 @@ def main():
                 api = p.request.new_context(base_url=url)
                 assert api.get(INBOX, headers=auth(read)).status == 200
                 assert api.get(PREFIX + INBOX, headers=auth(sr)).status == 503
+                assert api.post(PREFIX + TRACE_MATCH, data={"traceId": "a" * 32},
+                                headers={**auth(sr), "X-Vibe-Trace-Match": "1"}).status == 503
                 assert api.get(PREFIX + DELIVERY, headers=auth(sf)).status == 503
                 assert api.post(PREFIX + "/v1/traces", data={}, headers=auth(sw)).status == 503
                 api.dispose()
@@ -82,8 +85,31 @@ def main():
                 assert api.get(INBOX, headers=auth(read)).json()["incidents"] == []
                 snapshot = api.get(PREFIX + INBOX + "/" + incident, headers=auth(sr)).json()
                 assert snapshot["environment"] == "staging"
+                approval = {"X-Vibe-Trace-Match": "1"}
+                trace_hint = {"traceId": event["traceId"]}
+                assert api.post(PREFIX + TRACE_MATCH, data=trace_hint, headers=approval).status == 401
+                assert api.post(PREFIX + TRACE_MATCH, data=trace_hint, headers={**auth(sw), **approval}).status == 401
+                assert api.post(PREFIX + TRACE_MATCH, data=trace_hint, headers={**auth(read), **approval}).status == 401
+                assert api.post(TRACE_MATCH, data=trace_hint, headers={**auth(sr), **approval}).status == 401
+                assert api.post(PREFIX + TRACE_MATCH, data=trace_hint, headers=auth(sr)).status == 403
+                assert api.post(PREFIX + TRACE_MATCH, data=trace_hint,
+                                headers={**auth(sr), **approval, "Origin": "https://other.example"}).status == 403
+                assert api.post(PREFIX + TRACE_MATCH, data=trace_hint,
+                                headers={**auth(sr), **approval, "Sec-Fetch-Site": "cross-site"}).status == 403
+                assert api.post(TRACE_MATCH, data=trace_hint, headers={**auth(read), **approval}).json() == {
+                    "state": "no_exact_match"}
+                stage_match = api.post(PREFIX + TRACE_MATCH, data={"traceId": event["traceId"].upper()},
+                                       headers={**auth(sr), **approval, "Origin": url})
+                assert stage_match.status == 200, stage_match.text()
+                assert stage_match.headers["cache-control"] == "no-store"
+                assert stage_match.json() == {"state": "matched", "incidentId": incident,
+                                              "evidenceVersion": snapshot["evidenceVersion"]}
                 prod = api.post("/api/v1/events", data=event, headers=auth(write))
                 assert prod.status == 201 and prod.json()["incident"] == incident
+                production_match = api.post(TRACE_MATCH, data=trace_hint,
+                                            headers={**auth(read), **approval}).json()
+                assert production_match["state"] == "matched" and production_match["incidentId"] == incident
+                assert production_match["evidenceVersion"] != stage_match.json()["evidenceVersion"]
 
                 browser = p.chromium.launch(executable_path=os.environ.get("CHROME_BIN"))
                 page = browser.new_page(viewport={"width": 320, "height": 720},
