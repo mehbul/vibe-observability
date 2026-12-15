@@ -1,0 +1,20 @@
+{
+  "event_id": "00000000000000000000000000000001",
+  "type": "error",
+  "platform": "node",
+  "release": "0123456789abcdef0123456789abcdef01234567",
+  "exception": {
+    "values": [
+      {
+        "type": "TypeError",
+        "value": "Fictional checkout fixture, not included in the case",
+        "stacktrace": {
+          "frames": [
+            { "filename": "src/router.js", "lineno": 12, "in_app": true },
+            { "filename": "src/checkout.js", "lineno": 34, "in_app": true }
+          ]
+        }
+      }
+    ]
+  }
+}

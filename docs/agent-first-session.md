@@ -33,6 +33,13 @@ has been reviewed and you intentionally want the latest incident, start with
 `list_incidents` and inspect the matching scope before requesting evidence.
 If several incidents match, don't pick a candidate silently.
 
+## Starting with a Sentry event instead?
+
+Use the [offline Sentry importer](sentry-import.md) to make a minimized JSON
+case, and give the coding agent only the reviewed case and authorized local
+checkout. This is a separate handoff: it has no Vibe incident ID or evidence
+pin, and the workspace MCP tools cannot resolve its S1–S3 references.
+
 ## Finish the loop locally
 
 The MCP bridge does not run commands. When the operator supplies and authorizes
