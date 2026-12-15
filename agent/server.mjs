@@ -57,6 +57,18 @@ const definitions = [
   },
 ].map((t) => ({
   ...t,
+  outputSchema: {
+    type: "object",
+    required: ["nextStep"],
+    properties: {
+      nextStep: {
+        type: "string",
+        enum: t.name === "list_incidents"
+          ? ["select_incident", "continue_search", "refine_search"]
+          : ["review_evidence"],
+      },
+    },
+  },
   annotations: {
     readOnlyHint: true,
     destructiveHint: false,
@@ -70,19 +82,19 @@ class WorkspaceReadError extends Error {
     this.status = status;
   }
 }
-const evidenceError = (state) => ({
-  isError: true,
-  content: [
-    {
-      type: "text",
-      text: JSON.stringify({
-        state,
-        message:
-          "The brief's evidence changed or is unavailable. Ask for a refreshed brief. Do not retry without the pin.",
-      }),
-    },
-  ],
+// JSON text keeps older clients working; current clients can read structuredContent.
+const toolResult = (result, isError = false) => ({
+  ...(isError ? { isError } : {}),
+  structuredContent: result,
+  content: [{ type: "text", text: JSON.stringify(result) }],
 });
+
+const evidenceError = (state) => toolResult({
+  state,
+  nextStep: "refresh_brief",
+  message:
+    "The brief's evidence changed or is unavailable. Ask for a refreshed brief. Do not retry without the pin.",
+}, true);
 
 async function read(path, expected) {
   const response = await fetch(base + path, {
@@ -149,6 +161,9 @@ server.setRequestHandler(CallToolRequestSchema, async ({ params }) => {
         incidents: index.incidents,
         truncated: index.hasMore,
         nextCursor: index.nextCursor,
+        nextStep: index.incidents.length
+          ? "select_incident"
+          : index.nextCursor ? "continue_search" : "refine_search",
       };
     } else if (params.name === "investigate_incident") {
       const expected = args.expectedEvidenceVersion;
@@ -185,6 +200,9 @@ server.setRequestHandler(CallToolRequestSchema, async ({ params }) => {
         ...(validEvidenceVersion(evidenceVersion) ? { evidenceVersion } : {}),
         ...(scope ? { environment: scope } : {}),
         analysis: "deterministic",
+        nextStep: "review_evidence",
+        evidenceSelection: expected ? "matched_brief" : "latest",
+        fixVerification: "not_run",
         events,
         context,
         ...(comparison ? { comparison } : {}),
@@ -195,7 +213,7 @@ server.setRequestHandler(CallToolRequestSchema, async ({ params }) => {
         ...investigate(events, context, args.question),
       };
     } else invalid();
-    return { content: [{ type: "text", text: JSON.stringify(result) }] };
+    return toolResult(result);
   } catch (error) {
     if (error instanceof McpError) throw error;
     if (args.expectedEvidenceVersion && error instanceof WorkspaceReadError) {

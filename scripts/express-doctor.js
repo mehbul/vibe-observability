@@ -5,6 +5,7 @@ import { parseEnv } from "node:util";
 import { challenge } from "../src/access.js";
 import { sha } from "../src/ci-provenance.js";
 import { loopbackOrigin, methods, releaseName, routeTemplate, serviceName } from "../src/express-local.js";
+import { requireExpressTracing } from "../src/express-runtime.js";
 import { discoverFirstApp, readLocalWorkspace, reviewedSources } from "./check-first-app.js";
 
 const token = v => typeof v==="string" && /^[!-~]{32,256}$/.test(v);
@@ -62,6 +63,11 @@ export async function doctorExpress(directory) {
   if(settings.issue)return finish(steps,settings.issue);
   const {probe,manifest,origin,reader}=settings;
   steps.push(label("kit","kit_consistent","The prepared route, build and role files agree on disk."));
+  if (probe.instrumentation==="preload") {
+    try {requireExpressTracing(probe.root);}
+    catch {return finish(steps,label("app","preload_unavailable","Install the app dependencies and check the resolved router. Preload uses Express 5 with router 2.3.x; use the documented manual probe on older versions."));}
+    steps.push(label("app","preload_supported","Installed Express can publish route diagnostics. This does not confirm that the app was launched with the preload."));
+  }
   const list=origin+"api/v1/incidents?limit=4";
   let res;
   try {

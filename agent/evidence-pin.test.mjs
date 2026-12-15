@@ -94,7 +94,9 @@ export async function exerciseEvidencePin() {
     assert.equal(result.isError, true);
     const error = parse(result);
     assert.equal(error.state, state);
-    assert.deepEqual(Object.keys(error), ["state", "message"]);
+    assert.equal(error.nextStep, "refresh_brief");
+    assert.deepEqual(result.structuredContent, error);
+    assert.deepEqual(Object.keys(error).sort(), ["message", "nextStep", "state"]);
   }
 
   try {
@@ -111,6 +113,8 @@ export async function exerciseEvidencePin() {
     assert.equal((await api("", read, pin)).status, 200);
     await assert.rejects(investigation("invalid"));
     const same = parse(await investigation(pin));
+    assert.equal(same.evidenceSelection, "matched_brief");
+    assert.equal(same.fixVerification, "not_run");
     assert.deepEqual(same.events, initial.events);
     assert.deepEqual(same.sources, initial.sources);
     assert.equal(same.sources[0].location.line, 84);

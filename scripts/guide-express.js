@@ -6,6 +6,7 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs, parseEnv } from "node:util";
 import { loopbackOrigin, serviceName, releaseName, routeTemplate, methods } from "../src/express-local.js";
+import { requireExpressTracing } from "../src/express-runtime.js";
 import { doctorExpress } from "./express-doctor.js";
 import { checkFirstApp, discoverFirstApp, reviewedSources } from "./check-first-app.js";
 import { buildManifest } from "./ci-deployment.js";
@@ -16,7 +17,7 @@ function privateWrite(path,body) {
 }
 const envText=(app)=>Object.entries(app).map(([k,v])=>k+"="+(/^[\w./:-]+$/.test(v)?v:"'"+v+"'")).join("\n")+"\n";
 const cleanPath=(p)=>isAbsolute(p)&&!/[\x00-\x1f\x7f']/.test(p);
-export function prepareExpress({checkout,out,repository,service,release,route,method="GET",file,port="3000"}) {
+export function prepareExpress({checkout,out,repository,service,release,route,method="GET",file,port="3000",instrumentation="manual"}) {
   const root=realpathSync(checkout);
   const destination=join(realpathSync(dirname(resolve(out))),resolve(out).split(sep).at(-1));
   const child=relative(root,destination);
@@ -25,6 +26,7 @@ export function prepareExpress({checkout,out,repository,service,release,route,me
   if (!/^[a-zA-Z0-9][a-zA-Z0-9-]{0,38}\/[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,99}$/.test(repository ?? "") ||
       !serviceName.test(service ?? "") || !releaseName.test(release ?? "") || !methods.has(method) ||
       typeof route!=="string" || route.length>96 || !(route==="/" || routeTemplate.test(route))) throw new Error("Supply an approved repository, service, release and one static or parameterized route.");
+  if (!["manual","preload"].includes(instrumentation)) throw new Error("Use manual or preload instrumentation.");
   const workspace=loopbackOrigin("http://127.0.0.1:"+port);
   const pkgPath=join(root,"package.json");
   const st=lstatSync(pkgPath);
@@ -35,7 +37,8 @@ export function prepareExpress({checkout,out,repository,service,release,route,me
   const git=(...a)=>execFileSync("git",["-c","core.fsmonitor=false","-C",root,...a],
     {encoding:"utf8",timeout:4000,maxBuffer:8192,stdio:["ignore","pipe","ignore"]}).trim();
   if (realpathSync(git("rev-parse","--show-toplevel"))!==root || git("status","--porcelain","--untracked-files=all"))
-    throw new Error("Prepare from the clean Git root at the exact test revision. Commit the reviewed route wiring locally first.");
+    throw new Error("Prepare from the clean Git root at the exact test revision.");
+  if (instrumentation==="preload") requireExpressTracing(root);
   const commit=git("rev-parse","--verify","HEAD^{commit}");
   const paths=Array.isArray(file)?file:[file];
   if(paths.length>16)throw new Error("Review at most 16 tracked JS/TS files.");
@@ -46,14 +49,14 @@ export function prepareExpress({checkout,out,repository,service,release,route,me
   const json=(name,value)=>privateWrite(join(destination,name),JSON.stringify(value,null,2)+"\n");
   json("catalog.json",{services:[service],routes:[route],releases:[release]});
   json("manifest.json",manifest);
-  json("probe.json",{root,workspace,service,release,commit,route,method,files:manifest.files});
+  json("probe.json",{root,workspace,service,release,commit,route,method,files:manifest.files,...(instrumentation==="preload"?{instrumentation}:{})});
   privateWrite(join(destination,"reader.env"),envText({VIBE_READ_TOKEN:read}));
   privateWrite(join(destination,"app.env"),envText({VIBE_INGEST_TOKEN:write,VIBE_EXPRESS_CONFIG:config}));
   privateWrite(join(destination,"deploy.env"),envText({VIBE_DEPLOY_TOKEN:deploy,VIBE_ENDPOINT:workspace}));
   privateWrite(join(destination,"workspace.env"),envText({PORT:String(port),VIBE_DB:join(destination,"events.sqlite"),
     VIBE_CATALOG:join(destination,"catalog.json"),VIBE_READ_TOKEN:read,VIBE_INGEST_TOKEN:write,
     VIBE_DEPLOY_TOKEN:deploy,VIBE_DEPLOY_SERVICE:service,VIBE_DEPLOY_REPOSITORY:repository}));
-  return {directory:destination,workspace};
+  return {directory:destination,workspace,...(instrumentation==="preload"?{instrumentation}:{})};
 }
 
 export async function registerExpress(directory) {
@@ -88,7 +91,7 @@ async function inspectExpress(directory,line) {
 export const checkExpress = (directory,line) => inspectExpress(directory,line);
 export const discoverExpress = directory => inspectExpress(directory);
 const guide=fileURLToPath(import.meta.url);
-const pathKeys=["checkout","out","repository","service","release","route","method","file","port"];
+const pathKeys=["checkout","out","repository","service","release","route","method","file","port","instrumentation"];
 if(process.argv[1] && pathToFileURL(process.argv[1]).href===import.meta.url) {
   try {
     const [command,...args]=process.argv.slice(2);
@@ -98,7 +101,8 @@ if(process.argv[1] && pathToFileURL(process.argv[1]).href===import.meta.url) {
       console.log(JSON.stringify({...result,steps:[
         "Start src/server.js with the generated workspace.env.",
         "Run this guide's register command for the new kit.",
-        "Start the existing Express app with app.env; trigger the opted-in route.",
+        result.instrumentation==="preload" ? "Start the existing Express app with app.env and --import /absolute/path/to/vibe/src/express-preload.js; trigger the opted-in route." :
+          "Start the existing Express app with app.env and the manual probe; trigger the opted-in route.",
         "Run this guide’s discover command to see the reported source location.",
       ]}));
     } else if(command==="register" && args.length===1) {
@@ -109,9 +113,9 @@ if(process.argv[1] && pathToFileURL(process.argv[1]).href===import.meta.url) {
     } else if((command==="check" && args.length===2) || (command==="discover" && args.length===1)) {
       const result=command==="discover" ? await discoverExpress(args[0]) : await checkExpress(args[0],args[1]);console.log(JSON.stringify(result));
       if(!result.verified)process.exitCode=1;
-    } else console.log("Usage: node "+guide+" prepare --checkout PATH --out NEW_PATH --repository OWNER/REPO --service NAME --release LABEL --route /path --file FILE [--method GET] [--port 3000]\nOr: node scripts/guide-express.js register KIT; node scripts/guide-express.js doctor KIT; node scripts/guide-express.js discover KIT (or check KIT LINE for a one-file kit)");
+    } else console.log("Usage: node "+guide+" prepare --checkout PATH --out NEW_PATH --repository OWNER/REPO --service NAME --release LABEL --route /path --file FILE [--method GET] [--port 3000] [--instrumentation manual|preload]\nOr: node scripts/guide-express.js register KIT; node scripts/guide-express.js doctor KIT; node scripts/guide-express.js discover KIT (or check KIT LINE for a one-file kit)");
   } catch {
-    console.error("Express rehearsal setup failed. Check the documented flags, clean Express 5 checkout, unused kit directory and local workspace readiness.");
+    console.error("Express rehearsal setup failed. Check the documented flags, clean Express 5 checkout, unused kit directory and local workspace readiness. Preload requires installed Express 5 with router 2.3.x; otherwise use the manual probe.");
     process.exitCode=1;
   }
 }

@@ -23,3 +23,7 @@ The doctor reads bounded kit files and performs only local GET requests. It uses
 [Sentry CLI](https://cli.sentry.dev/commands/) separates configuration/authentication, event inspection and source map commands. [Datadog's APM connection troubleshooting](https://docs.datadoghq.com/tracing/troubleshooting/connection_errors/) checks whether an agent is reachable before attributing missing traces to instrumentation. [OpenTelemetry Collector troubleshooting](https://opentelemetry.io/docs/collector/troubleshooting/) recommends checking each hop and confirming that data was actually received. Vibe applies that separation to a smaller localhost workflow, with no paid provider and no automatic test traffic. It is not a replacement for production APM or a guarantee of setup parity.
 
 The automated checks cover an unrelated loopback service, a redirect, a rejected reader token, missing registration/incident, successful source verification and received-but-unmapped evidence. The real Express benchmark also diagnoses a missing approved helper. These are local engineering checks. Independent onboarding with an existing developer-owned service and private hosted Access, persistence and recovery checks are still release gates.
+
+Preload kits also check whether the installed Express resolves router 2.3.x.
+`preload_unavailable` means install the app dependencies or use the manual probe;
+`preload_supported` does not prove the app was launched with the preload.

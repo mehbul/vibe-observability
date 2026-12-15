@@ -23,6 +23,14 @@ try {
     tools.map((t) => t.name),
     ["list_incidents", "investigate_incident"],
   );
+  assert(tools.every((tool) => tool.annotations.readOnlyHint &&
+    tool.outputSchema.required.includes("nextStep")));
+  const empty = await client.callTool({
+    name: "list_incidents",
+    arguments: { query: "does-not-match-vibe-demo" },
+  });
+  assert.deepEqual(empty.structuredContent.incidents, []);
+  assert.equal(empty.structuredContent.nextStep, "refine_search");
   const seen = new Set();
   let cursor;
   do {
@@ -43,11 +51,17 @@ try {
   });
   const { incidents } = JSON.parse(list.content[0].text);
   assert.equal(incidents.length, 1);
+  assert.deepEqual(list.structuredContent, JSON.parse(list.content[0].text));
+  assert.equal(list.structuredContent.nextStep, "select_incident");
   const d = await client.callTool({
     name: "investigate_incident",
     arguments: { id: incidents[0].id },
   });
   const finding = JSON.parse(d.content[0].text);
+  assert.deepEqual(d.structuredContent, finding);
+  assert.equal(finding.nextStep, "review_evidence");
+  assert.equal(finding.evidenceSelection, "latest");
+  assert.equal(finding.fixVerification, "not_run");
   assert.equal(finding.events.length, 12);
   assert.equal(finding.comparison.state, "compared");
   assert.equal(finding.comparison.healthy.samples.length, 5);

@@ -75,3 +75,19 @@ On Node, **Preview agent brief** includes a JSON argument block for the local `i
 For direct Node API calls, pass the pin in the `Vibe-Evidence-Version` header on `GET /api/v1/incidents/{id}`. An authenticated read returns HTTP 409 on mismatch or HTTP 404 if there is no retained incident. If the sample rows and other evidence stay the same, advancing the retention cutoff alone does not change the version. Pins aren't credentials, do not store or prolong retention of old evidence, and do not work across workspaces using different reader keys. Rotating that credential invalidates existing private pins. Keep the internal brief private; the portable redacted fixture intentionally has neither pin nor incident ID, credentials or code locations. No pin is offered in the frozen Vercel preview or Workers deployment.
 
 Try asking your agent “Find checkout failures. Show the observed request and failed span, cite their evidence IDs, and distinguish any hypothesis.” To verify discovery and both tools without an agent account, run `node agent/test.mjs`. [MCP tools specification](https://modelcontextprotocol.io/specification/2025-11-25/server/tools)
+
+### Machine-readable handoff
+
+Both tools return MCP `structuredContent` and an equivalent JSON text fallback.
+Use the search's `nextStep`: `select_incident` means review the matching groups
+before choosing an ID; `continue_search` means keep the query and use the next cursor;
+`refine_search` means there were no matches on the final page. A cursor can also
+accompany matches when more results are available.
+
+A successful investigation returns `review_evidence`. `evidenceSelection`
+distinguishes `matched_brief` from a deliberate `latest` read. Review the cited
+observations separately from the hypotheses. `fixVerification: "not_run"` means
+these read-only tools did not run a test or change code. For actual verification,
+use a [reviewed local fix case](local-fix-verification.md). A stale or
+unavailable pin instead returns an error with `nextStep: "refresh_brief"` and
+no replacement evidence. Do not remove the pin to work around the error.

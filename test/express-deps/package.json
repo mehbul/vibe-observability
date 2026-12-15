@@ -1,0 +1,8 @@
+{
+  "name": "vibe-express-test-deps",
+  "private": true,
+  "dependencies": {
+    "express": "5.2.1",
+    "router": "2.3.0"
+  }
+}

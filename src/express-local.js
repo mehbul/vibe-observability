@@ -47,27 +47,43 @@ export function createExpressProbe({workspace,token,root,service,release,commit,
     queue.push(event);
     kick();
   }
+  function beginRequest(res) {
+    if (requests.has(res)) return;
+    requests.set(res,{started:performance.now(),observed:false});
+  }
   function begin(req,res,next) {
-    if (req.method===method) requests.set(res,{started:performance.now(),observed:false});
+    if (req.method===method) beginRequest(res);
     next();
   }
-  // Arity 4 is required by Express. Its original error handler still owns the response.
-  function onError(err,req,res,next) {
+  function observeFailure(res,err,{strict=false}={}) {
     const record=requests.get(res);
     if (record && !record.observed && !res.writableFinished) {
       record.observed=true;
       const frame=captureSourceFrame(err,{root,service,release,commit});
-      const sourceFrame=frame && frame.line<=(approved.get(frame.key)??0) ? frame : null;
+      record.sourceFrame=frame && frame.line<=(approved.get(frame.key)??0) ? frame : null;
       res.once("finish",()=>{
         if (res.statusCode>=500 && res.statusCode<=599) enqueue(capture({service,release,route,method,kind:"http_error",
-          status:res.statusCode,durationMs:Math.min(600_000,Math.max(0,Math.round(performance.now()-record.started))),sourceFrame}));
+          status:res.statusCode,durationMs:Math.min(600_000,Math.max(0,Math.round(performance.now()-record.started))),sourceFrame:record.sourceFrame}));
       });
+    } else if (strict && record?.observed) {
+      // A second origin/replacement makes attribution ambiguous.
+      record.sourceFrame=null;
     }
+  }
+  function observeDiagnostic(res,err,matched) {
+    if (!matched && !requests.get(res)?.observed) return;
+    if (matched && !res.writableFinished && !res.destroyed) beginRequest(res);
+    observeFailure(res,err,{strict:true});
+  }
+  // Arity 4 is required by Express. Its original handler still owns the response.
+  function onError(err,req,res,next) {
+    observeFailure(res,err);
     next(err);
   }
-  return {begin,onError,receipt:()=>({...state}),async idle(){while(running) await running;return {...state};}};
+  return {begin,onError,beginRequest,observeDiagnostic,receipt:()=>({...state}),async idle(){while(running) await running;return {...state};}};
 }
 export function expressProbeFromEnv(env=process.env) {
   const conf=JSON.parse(readFileSync(env.VIBE_EXPRESS_CONFIG,"utf8"));
+  if (conf.instrumentation==="preload") throw new Error("Use a manual kit with explicit route middleware.");
   return createExpressProbe({...conf,token:env.VIBE_INGEST_TOKEN});
 }

@@ -32,7 +32,7 @@ Use the Node SDK to capture a failed request and its child spans. Each private w
 
 - [First private workspace](docs/setup.md)
 - [Separate production and staging environments](docs/environments.md)
-- [Onboard one existing Express 5 route on localhost](docs/express-local.md) and [diagnose setup](docs/setup-health.md)
+- [Onboard one existing Express 5 route without app code changes](docs/express-local.md) and [diagnose setup](docs/setup-health.md)
 - [Record your first checkout incident](docs/first-incident.md) and [verify your own app’s first reported source line](docs/first-app-check.md)
 - [Hosted option, free-tier tradeoffs and deployment checklist](docs/operations.md)
 - [SDK, HTTP API, export format and read-only MCP tools](docs/telemetry.md)
@@ -46,7 +46,7 @@ Use the Node SDK to capture a failed request and its child spans. Each private w
 - [Pinned Codex skill bootstrap and review](docs/skills.md)
 - [Resume checkpoint and test commands](docs/checkpoint.md)
 - [Market and industry release gates](docs/market-release-gates.md)
-- [Customer evidence, competitor comparison, and local roadmap](docs/market-research-2026-12.md)
+- [Customer evidence, competitor comparison, and local roadmap](docs/market-research-2026-12.md) · [December agent workflow review](docs/market-agent-workflows-2026-12.md)
 - [Instrumented release traffic and HTTP 5xx rates](docs/release-traffic.md)
 - [Verify a reviewed fix case on localhost and attach it to a pinned incident](docs/local-fix-verification.md)
 
