@@ -1,3 +1,4 @@
+import { readSavedSentryCase, savedSentryTool, validSavedCaseArgs } from "./saved-sentry-case.mjs";
 import { getIncidentPrompt, incidentPrompts } from "./incident-prompts.mjs";
 import {
   investigate,
@@ -26,6 +27,7 @@ if (!["production", "staging"].includes(environment))
 const base = "http://127.0.0.1:" + port +
   (environment === "staging" ? "/env/staging" : "") + "/api/v1/incidents";
 const token = process.env.VIBE_READ_TOKEN;
+const caseFolder = process.env.VIBE_SAVED_CASE_DIR;
 const definitions = [
   {
     name: "list_incidents",
@@ -59,6 +61,7 @@ const definitions = [
       additionalProperties: false,
     },
   },
+  ...(caseFolder ? [savedSentryTool] : []),
 ].map((t) => ({
   ...t,
   outputSchema: {
@@ -70,7 +73,9 @@ const definitions = [
         type: "string",
         enum: t.name === "list_incidents"
           ? ["select_incident", "continue_search", "refine_search"]
-          : ["review_evidence", "refresh_brief"],
+          : t.name === savedSentryTool.name
+            ? ["review_reported_evidence", "check_case_export"]
+            : ["review_evidence", "refresh_brief"],
       },
     },
   },
@@ -144,7 +149,18 @@ server.setRequestHandler(CallToolRequestSchema, async ({ params }) => {
   const args = params.arguments ?? {};
   let result;
   try {
-    if (params.name === "list_incidents") {
+    if (caseFolder && params.name === savedSentryTool.name) {
+      if (!validSavedCaseArgs(args)) invalid();
+      try {
+        const entry = await readSavedSentryCase(caseFolder, args);
+        return toolResult({ ...entry, fixVerification: "not_run", nextStep: "review_reported_evidence" });
+      } catch {
+        return toolResult({
+          nextStep: "check_case_export",
+          message: "The requested redacted case is missing, invalid, or does not match the reviewed evidence pin. Do not retry with a different pin.",
+        }, true);
+      }
+    } else if (params.name === "list_incidents") {
       const q = args.query ?? "";
       const limit = args.limit ?? 25;
       if (

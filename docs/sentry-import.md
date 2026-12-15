@@ -14,10 +14,61 @@ and preview the exact handoff. You can copy the agent instructions plus case
 or download only the case JSON.
 
 Once the screen loads, parsing and case creation run entirely in the browser.
-The screen makes no network requests while you work and does not save a
-draft. The file name may appear in your browser's file picker, but not in the
+The screen makes no network requests while you work and never saves a draft automatically. The file name may appear in your browser's file picker, but not in the
 case. The exact shared parser and schema are also used by the terminal
-command. The case is not a Vibe workspace record or an MCP incident.
+command. The case is not added to the live Vibe inbox.
+
+## Save, reopen, and hand off a redacted case
+
+On a loopback Vibe workspace, choose **Save redacted case here** after
+reviewing a real imported event. The case shelf holds up to 20 cases
+in this browser profile and origin. The original event, filename,
+and working inputs are never saved. Search by exception type or case ID,
+open the case again, or delete it from this browser. Deletion does not
+remove previous downloads. Use a private browser profile for sensitive cases.
+The fictional example cannot be saved.
+
+To let a local MCP client read a case, choose **Export saved case for MCP**
+and move the downloaded `<case-id>.json` into a dedicated private folder
+outside Git and outside any web server's document root. Set the absolute
+folder path as `VIBE_SAVED_CASE_DIR` in the MCP server configuration and
+restart that client. Share the reviewed handoff's case ID and evidence
+SHA-256 with the agent. The new read-only tool requires both values,
+returns only the validated minimized case, and never reads browser
+storage, lists the folder, runs a test, or contacts Sentry.
+
+## Verify a saved case locally
+
+In an open saved case, expand **Verify a local fix**. Select a reviewed JSON
+test like this one and enter the full Git SHAs for the independently
+identified known-bad and candidate revisions:
+
+```json
+{
+  "path": "/checkout",
+  "field": "ready",
+  "reproduces": { "status": 503, "value": false },
+  "fixed": { "status": 200, "value": true }
+}
+```
+
+Use two clean local checkouts running on two loopback ports. The test
+only supports one GET with a known JSON field, exact status and exact
+scalar value on either side. Each running app must report its own full
+revision in the `X-Vibe-Local-Revision` response header. After reviewing the
+request file, run:
+
+```sh
+node scripts/prove-imported-fix.js vibe-fix-request.json 4001 4002 ./bad ./candidate > vibe-fix-result.json
+```
+
+Select the result JSON in the same workbench. The view compares the case
+and evidence pin, exact reviewed test, and both revisions. The runner
+stops if it cannot independently check the checkouts or reproduce the
+baseline. A wrong served revision is **Unverified**. An attached result
+is operator-supplied, not authenticated or executed by the browser. The
+browser does not retain test inputs or results after reopening the case.
+The Sentry release label by itself never identifies either checkout.
 
 ## In the terminal
 

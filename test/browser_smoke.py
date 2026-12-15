@@ -1,6 +1,7 @@
 """Run from the repository root with Python Playwright and Chromium."""
 from contextlib import contextmanager
 import json
+import hashlib
 import os
 from pathlib import Path
 import re
@@ -72,7 +73,7 @@ def sentry_import(browser, url, token=None, widths=(1440, 320)):
         with page.expect_request("**/sentry-case.js"):
             page.get_by_role("link", name="Import Sentry event").click()
         expect(page.get_by_role("heading", name="Bring a Sentry error into Vibe")).to_be_visible()
-        expect(page.get_by_role("status")).to_have_text("Loading the local importer…")
+        expect(page.locator("#import-status")).to_have_text("Loading the local importer…")
         expect(page.get_by_role("button", name="Try an example")).to_be_disabled()
         expect(page.get_by_role("button", name="Build case")).to_be_disabled()
         expect(page.get_by_label("Sentry event JSON")).to_be_disabled()
@@ -139,6 +140,74 @@ def sentry_import(browser, url, token=None, widths=(1440, 320)):
         assert page.evaluate("localStorage.length === 0 && sessionStorage.length === 0")
         context.close()
     print("Sentry workbench: no post-load network requests; CLI parity, withholding, clipboard, download and reflow passed.")
+
+
+def saved_sentry_import(browser, url):
+    context = browser.new_context(viewport={"width":320, "height":840})
+    page = context.new_page()
+    reqs = []
+    try:
+        page.goto(url)
+        page.get_by_role("link", name="Import Sentry event").click()
+        label = page.get_by_label("Sentry event JSON")
+        expect(label).to_be_enabled()
+        page.on("request", lambda request: reqs.append(request.url))
+        context.set_offline(True)
+        raw = json.loads(Path("fixtures/sentry-event.example.json").read_text())
+        raw["user"] = {"email": "PRIVATE_NEVER_STORE@example.invalid"}
+        label.set_input_files({"name":"PRIVATE_NEVER_STORE.json","mimeType":"application/json","buffer":json.dumps(raw).encode()})
+        page.get_by_role("button", name="Build case").click()
+        assert page.evaluate("localStorage.length") == 0
+        page.get_by_role("button", name="Save redacted case here").click()
+        expect(page.locator("#saved-status")).to_have_text("1 of 20 cases saved.")
+        assert "PRIVATE_NEVER_STORE" not in page.evaluate("JSON.stringify(localStorage)")
+        with page.expect_download() as export:
+            page.get_by_role("button", name="Export saved case for MCP").click()
+        saved = json.loads(export.value.path().read_text())
+        assert export.value.suggested_filename == saved["id"] + ".json"
+        assert not reqs, reqs
+        context.set_offline(False)
+        page.reload()
+        expect(page.locator("#case-output")).to_be_hidden()
+        page.get_by_label("Filter by exception or case ID").fill("not here")
+        expect(page.locator("#saved-status")).to_have_text("No matching cases.")
+        page.get_by_label("Filter by exception or case ID").fill(saved["id"])
+        page.get_by_role("button", name="Open case " + saved["id"][:10]).click()
+        expect(page.locator("#import-status")).to_contain_text("Saved redacted case")
+        page.get_by_text("Verify a local fix", exact=True).click()
+        spec = {"path":"/checkout", "field":"ready", "reproduces":{"status":503, "value":False},
+                "fixed":{"status":200, "value":True}}
+        page.get_by_label("Reviewed Vibe local test JSON").set_input_files({
+            "name":"reviewed-test.json","mimeType":"application/json","buffer":json.dumps(spec).encode()})
+        page.get_by_label("Known-bad Git SHA").fill("a"*40)
+        candidate = page.get_by_label("Candidate Git SHA")
+        candidate.fill("b"*40)
+        with page.expect_download() as request_download:
+            page.get_by_role("button", name="Download verification request").click()
+        request = json.loads(request_download.value.path().read_text())
+        assert request["binding"] == {"caseId":saved["id"], "evidenceSha256":saved["evidenceSha256"],
+                                      "badRevision":"a"*40,"candidateRevision":"b"*40}
+        digest = hashlib.sha256(json.dumps(spec, separators=(",",":")).encode()).hexdigest()
+        report = {"type":"vibe-imported-fix-report/v1", "binding":request["binding"], "caseSha256":digest,
+                  "reason":"probe_result", "state":"passed", "baseline":"matched", "candidate":"matched"}
+        result = page.get_by_label("Result JSON from the local verifier")
+        wrong = {**report, "binding":{**report["binding"], "candidateRevision":"c"*40}}
+        result.set_input_files({"name":"wrong.json","mimeType":"application/json","buffer":json.dumps(wrong).encode()})
+        expect(page.locator("#import-fix-status")).to_contain_text("Result rejected")
+        expect(page.locator("#import-fix-result")).to_contain_text("Unverified")
+        result.set_input_files({"name":"matched.json","mimeType":"application/json","buffer":json.dumps(report).encode()})
+        expect(page.locator("#import-fix-result")).to_have_text("Passed · operator-supplied local result.")
+        audit(page, "saved Sentry and fix proof at 320px")
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        candidate.fill("c"*40)
+        expect(page.locator("#import-fix-result")).to_contain_text("Unverified")
+        expect(result).to_be_disabled()
+        page.get_by_role("button", name="Delete case " + saved["id"][:10]).click()
+        expect(page.locator("#case-output")).to_be_hidden()
+        assert page.evaluate("localStorage.length") == 0
+    finally:
+        context.close()
+    print("Saved Sentry: offline opt-in save, reload, search, MCP export, proof binding and deletion passed.")
 
 
 def demo(browser, url, folder, token=None):
@@ -590,6 +659,7 @@ if __name__ == "__main__":
             with launch(["npm", "run", "demo"], {}) as url:
                 demo(browser, url, folder)
                 sentry_import(browser, url)
+                saved_sentry_import(browser, url)
             token=secrets.token_hex(32)
             with launch(["node","test/vercel-preview-host.mjs"],{"VERCEL_ENV":"preview","VIBE_PREVIEW_TOKEN":token}) as url:
                 demo(browser,url,folder,token)

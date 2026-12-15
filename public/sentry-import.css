@@ -42,3 +42,11 @@
   .import-back { font-size: 12px; margin-left: 12px; }
   .import-hero p:last-child { font-size: 14px; }
 }
+
+.saved-cases { margin-top: 18px; max-width: 700px; }
+.saved-cases ul { padding: 0; list-style: none; }
+.saved-cases li { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.saved-cases li span { margin-inline-end: auto; overflow-wrap: anywhere; }
+.saved-cases button { min-height: 42px; }
+
+#import-fix code { overflow-wrap: anywhere; }

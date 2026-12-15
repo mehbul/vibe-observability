@@ -65,7 +65,7 @@
               <div><dt>S1 · Exception</dt><dd id="case-exception"></dd></div>
               <div><dt>S2 · Source</dt><dd id="case-source"></dd></div>
               <div><dt>S3 · Release</dt><dd id="case-release"></dd></div>
-              <div><dt>Fix verification</dt><dd>Unverified. No test was run.</dd></div>
+              <div><dt>Fix verification</dt><dd id="import-fix-result">Unverified. No test was run.</dd></div>
             </dl>
             <p class="import-help">Only share this case with an agent authorized to see the reviewed details.</p>
             <details class="import-options" id="handoff-details">
@@ -76,10 +76,36 @@
             <div class="import-actions">
               <button class="import-primary" id="copy-handoff" type="button">Copy agent handoff</button>
               <button id="save-case" type="button">Download case JSON</button>
+              <button id="keep-case" type="button" hidden>Save redacted case here</button>
+              <button id="export-saved" type="button" hidden>Export saved case for MCP</button>
             </div>
+            <details class="import-options" id="import-fix" hidden>
+              <summary>Verify a local fix</summary>
+              <p class="import-help">Choose a reviewed Vibe local test and the two full Git revisions. Vibe does not infer either revision from Sentry.</p>
+              <label for="import-fix-spec">Reviewed Vibe local test JSON</label>
+              <input id="import-fix-spec" type="file" accept=".json,application/json" />
+              <label for="import-fix-bad">Known-bad Git SHA</label>
+              <input id="import-fix-bad" type="text" maxlength="40" autocomplete="off" spellcheck="false" />
+              <label for="import-fix-candidate">Candidate Git SHA</label>
+              <input id="import-fix-candidate" type="text" maxlength="40" autocomplete="off" spellcheck="false" />
+              <div class="import-actions"><button id="import-fix-request" type="button">Download verification request</button></div>
+              <code>node scripts/prove-imported-fix.js REQUEST BAD_PORT CANDIDATE_PORT BAD_DIR CANDIDATE_DIR</code>
+              <label for="import-fix-report">Result JSON from the local verifier</label>
+              <input id="import-fix-report" type="file" accept=".json,application/json" disabled />
+              <p id="import-fix-status" class="import-help" role="status">No result attached.</p>
+            </details>
           </div>
         </section>
       </div>
+      <section class="import-card saved-cases" id="saved-cases" aria-labelledby="saved-title" hidden>
+        <p class="import-step">03 · Pick up later</p>
+        <h2 id="saved-title">Saved on this device</h2>
+        <p class="import-help">Only the redacted case is saved, in this browser profile. Other people using this profile can open it. Use a private browser profile for sensitive cases.</p>
+        <p id="saved-status" class="import-help" role="status">No saved cases.</p>
+        <label for="saved-filter">Filter by exception or case ID</label>
+        <input id="saved-filter" type="search" maxlength="80" />
+        <ul id="saved-list"></ul>
+      </section>
     </main>
   </body>
 </html>

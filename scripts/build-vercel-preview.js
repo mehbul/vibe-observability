@@ -37,6 +37,8 @@ try {
     "import-sentry.html",
     "sentry-import.css",
     "sentry-case.js",
+    "saved-sentry-case.js",
+    "imported-fix-proof.js",
     "sentry-import-ui.js",
   ]) {
     copy("public/" + name, "assets/" + name);

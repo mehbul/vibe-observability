@@ -42,6 +42,8 @@ const assets = new Map([
   ["/import-sentry", ["import-sentry.html", "text/html"]],
   ["/sentry-import.css", ["sentry-import.css", "text/css"]],
   ["/sentry-case.js", ["sentry-case.js", "text/javascript"]],
+  ["/saved-sentry-case.js", ["saved-sentry-case.js", "text/javascript"]],
+  ["/imported-fix-proof.js", ["imported-fix-proof.js", "text/javascript"]],
   ["/sentry-import-ui.js", ["sentry-import-ui.js", "text/javascript"]],
   ["/style.css", ["style.css", "text/css"]],
 ]);

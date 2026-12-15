@@ -110,3 +110,6 @@ await exerciseEvidencePin();
 await exerciseSourceDiagnosis();
 
 await exerciseIncidentPrompts();
+
+import { exerciseSavedSentryCase } from "./saved-sentry-case.test.mjs";
+await exerciseSavedSentryCase();
