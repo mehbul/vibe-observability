@@ -135,6 +135,15 @@ def sentry_import(browser, url, token=None, widths=(1440, 320)):
         expect(file).to_have_value("")
         expect(revision).to_have_value("")
         expect(panel).to_be_hidden()
+        page.get_by_text("Open an already redacted Vibe case", exact=True).click()
+        redacted = page.get_by_label("Redacted Vibe case JSON")
+        redacted.set_input_files({"name":"raw.json","mimeType":"application/json","buffer":json.dumps(event).encode()})
+        expect(status).to_contain_text("Expected a valid redacted Vibe case")
+        expect(panel).to_be_hidden()
+        redacted.set_input_files({"name":"case.json","mimeType":"application/json","buffer":json.dumps(expected).encode()})
+        expect(status).to_contain_text("Redacted case opened")
+        expect(panel).to_contain_text("src/checkout.js:34")
+        expect(panel).to_contain_text("Unverified. No test was run.")
         assert not requests, requests
         assert not errors, errors
         assert page.evaluate("localStorage.length === 0 && sessionStorage.length === 0")

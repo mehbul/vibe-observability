@@ -1,6 +1,6 @@
-import { ImportError, MAX_BYTES, importSentryCase, readOptions } from "./sentry-case.js";
+import { ImportError, MAX_BYTES, importSentryCase, readOptions, validateRedactedSentryCase } from "./sentry-case.js";
 
-import { createSavedCase, parseSavedCase } from "./saved-sentry-case.js";
+import { createSavedCase, maxSavedCaseBytes, parseSavedCase } from "./saved-sentry-case.js";
 
 import { createImportedFixRequest, matchesImportedFixReport } from "./imported-fix-proof.js";
 
@@ -54,7 +54,7 @@ function clear(message = "No case yet. Select a file or try the example.") {
 // An edited selection or field must invalidate the previous export immediately.
 form.addEventListener("input", () => clear("Inputs changed. Build a case to review the new result."));
 form.addEventListener("reset", () => clear());
-window.addEventListener("pagehide", () => { form.reset(); clear(); });
+window.addEventListener("pagehide", () => { form.reset(); byId("redacted-case-file").value = ""; clear(); });
 
 function render(data, sample, saved) {
   const { exception, source, release } = data;
@@ -108,6 +108,24 @@ form.addEventListener("submit", async event => {
   }
 });
 
+byId("redacted-case-file").addEventListener("change", async event => {
+  const selected = event.currentTarget.files[0];
+  event.currentTarget.value = "";
+  clear("Reading redacted case on this device…");
+  const request = generation;
+  try {
+    if (!selected || selected.size > maxSavedCaseBytes) throw new Error();
+    const bytes = await selected.arrayBuffer();
+    const input = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+    const data = validateRedactedSentryCase(input);
+    if (request !== generation) return;
+    form.reset();
+    render(data, false);
+    status.textContent = "Redacted case opened. Reported evidence is not independently verified.";
+  } catch {
+    if (request === generation) status.textContent = "Expected a valid redacted Vibe case JSON, without raw event data.";
+  }
+});
 byId("load-example").addEventListener("click", () => {
   form.reset();
   const source = "src/checkout.js";
@@ -282,3 +300,4 @@ if (localShelf) {
 // The HTML stays disabled until the full module graph and handlers are ready.
 clear();
 byId("import-controls").disabled = false;
+byId("redacted-case-file").disabled = false;

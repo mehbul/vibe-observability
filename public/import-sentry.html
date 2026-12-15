@@ -54,6 +54,12 @@
               </div>
             </fieldset>
           </form>
+          <details class="import-options">
+            <summary>Open an already redacted Vibe case</summary>
+            <p class="import-help">Use a case JSON exported by Vibe or created by its optional Sentry API command. It stays on this device.</p>
+            <label for="redacted-case-file">Redacted Vibe case JSON</label>
+            <input id="redacted-case-file" type="file" accept=".json,application/json" disabled />
+          </details>
         </section>
         <section class="import-card import-review" aria-labelledby="review-title">
           <p class="import-step">02 · Review and share</p>

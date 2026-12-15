@@ -70,6 +70,9 @@ is operator-supplied, not authenticated or executed by the browser. The
 browser does not retain test inputs or results after reopening the case.
 The Sentry release label by itself never identifies either checkout.
 
+For optional [direct import of one Sentry Cloud event](sentry-direct-import.md),
+use the separate read-only CLI and open its minimized JSON in the workbench.
+
 ## In the terminal
 
 The offline CLI uses Node 24 but needs no Vibe server or dependencies.
