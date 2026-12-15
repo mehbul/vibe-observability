@@ -63,14 +63,27 @@ def sentry_import(browser, url, token=None, widths=(1440, 320)):
                                       permissions=["clipboard-read", "clipboard-write"],
                                       http_credentials={"username":"viewer","password":token} if token else None)
         page = context.new_page()
+        errors = []
+        page.on("pageerror", lambda error: errors.append(str(error)))
         page.goto(url)
-        page.get_by_role("link", name="Import Sentry event").click()
+        # Hold the importer's dependency to exercise the pre-initialization shell.
+        held = []
+        page.route("**/sentry-case.js", lambda route: held.append(route))
+        with page.expect_request("**/sentry-case.js"):
+            page.get_by_role("link", name="Import Sentry event").click()
         expect(page.get_by_role("heading", name="Bring a Sentry error into Vibe")).to_be_visible()
+        expect(page.get_by_role("status")).to_have_text("Loading the local importer…")
+        expect(page.get_by_role("button", name="Try an example")).to_be_disabled()
+        expect(page.get_by_role("button", name="Build case")).to_be_disabled()
+        expect(page.get_by_label("Sentry event JSON")).to_be_disabled()
+        assert len(held) == 1
+        held.pop().continue_()
+        page.unroute("**/sentry-case.js")
+        expect(page.get_by_role("button", name="Try an example")).to_be_enabled()
         expect(page.locator('meta[http-equiv="Content-Security-Policy"]')).to_have_attribute(
             "content", re.compile("connect-src 'none'"))
-        requests, errors = [], []
+        requests = []
         page.on("request", lambda request: requests.append(request.url))
-        page.on("pageerror", lambda error: errors.append(str(error)))
         context.set_offline(True)
         build = page.get_by_role("button", name="Build case")
         file = page.get_by_label("Sentry event JSON")

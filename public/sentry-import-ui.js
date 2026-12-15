@@ -104,3 +104,7 @@ byId("save-case").addEventListener("click", () => {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
   status.textContent = "Case download requested.";
 });
+
+// The HTML stays disabled until the full module graph and handlers are ready.
+clear();
+byId("import-controls").disabled = false;
