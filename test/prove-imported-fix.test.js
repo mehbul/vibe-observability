@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
+import { writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -34,10 +35,11 @@ test("imported proof pins the exact reviewed case and probes two intended local 
   git(badDir, "worktree", "add", "-b", "candidate", candidateDir);
   const candidateRevision = await commit(candidateDir, false);
   const requests = {bad: 0, good: 0, wrong: 0, broken: 0};
-  const serve = async (dir, revision, counter) => {
+  const serve = async (dir, revision, counter, duringProbe) => {
     const { respond } = await import(pathToFileURL(join(dir, "app.mjs")));
     const server = createServer((_request, response) => {
       requests[counter]++;
+      duringProbe?.();
       const [status, body] = respond();
       response.writeHead(status, {"Content-Type": "application/json", "X-Vibe-Local-Revision": revision});
       response.end(JSON.stringify(body));
@@ -81,6 +83,26 @@ test("imported proof pins the exact reviewed case and probes two intended local 
   assert.deepEqual([wrongCheckout.reason, wrongCheckout.state, wrongCheckout.candidate],
     ["checkout_not_verified", "unverified", "not_run"]);
   assert.equal(await matchesImportedFixReport(wrongCheckout, request), true);
+  // The service still returns the expected headers and body. A successful
+  // response must not override a changed checkout on either side.
+  const driftingCandidate = await serve(candidateDir, candidateRevision, "good", () =>
+    writeFileSync(join(candidateDir, "app.mjs"), implementation(true)));
+  const changed = await run(driftingCandidate);
+  assert.deepEqual([changed.reason, changed.state, changed.baseline, changed.candidate],
+    ["checkout_changed", "unverified", "unverified", "unverified"]);
+  assert.equal(await matchesImportedFixReport(changed, request), true);
+  assert.equal(await matchesImportedFixReport({...changed, state: "passed"}, request), false);
+  await writeFile(join(candidateDir, "app.mjs"), implementation(false));
+  const driftingBaseline = await serve(candidateDir, candidateRevision, "good", () =>
+    git(badDir, "commit", "--allow-empty", "-m", "Revision moved mid-probe"));
+  const moved = await run(driftingBaseline);
+  assert.equal(moved.reason, "checkout_changed");
+  assert.equal(moved.state, "unverified");
+  assert.equal(await matchesImportedFixReport(moved, request), true);
+  assert.equal(git(badDir, "status", "--porcelain"), "");
+  git(badDir, "switch", "--detach", badRevision);
+  assert.equal((await run(goodPort)).state, "passed");
+
   await writeFile(join(candidateDir, "untracked.txt"), "private");
   const requestCount = {...requests};
   assert.equal((await run(goodPort)).reason, "checkout_not_verified");

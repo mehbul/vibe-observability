@@ -204,6 +204,11 @@ def saved_sentry_import(browser, url):
         result.set_input_files({"name":"wrong.json","mimeType":"application/json","buffer":json.dumps(wrong).encode()})
         expect(page.locator("#import-fix-status")).to_contain_text("Result rejected")
         expect(page.locator("#import-fix-result")).to_contain_text("Unverified")
+        changed = {**report, "reason":"checkout_changed", "state":"unverified",
+                   "baseline":"unverified", "candidate":"unverified"}
+        result.set_input_files({"name":"drift.json","mimeType":"application/json","buffer":json.dumps(changed).encode()})
+        expect(page.locator("#import-fix-status")).to_contain_text("checkout changed")
+        expect(page.locator("#import-fix-result")).to_contain_text("Unverified")
         result.set_input_files({"name":"matched.json","mimeType":"application/json","buffer":json.dumps(report).encode()})
         expect(page.locator("#import-fix-result")).to_have_text("Passed · operator-supplied local result.")
         audit(page, "saved Sentry and fix proof at 320px")
@@ -211,8 +216,46 @@ def saved_sentry_import(browser, url):
         candidate.fill("c"*40)
         expect(page.locator("#import-fix-result")).to_contain_text("Unverified")
         expect(result).to_be_disabled()
-        page.get_by_role("button", name="Delete case " + saved["id"][:10]).click()
+        candidate.fill("b"*40)
+        with page.expect_download():
+            page.get_by_role("button", name="Download verification request").click()
+        result.set_input_files({"name":"matched.json","mimeType":"application/json","buffer":json.dumps(report).encode()})
+        expect(page.locator("#import-fix-result")).to_have_text("Passed · operator-supplied local result.")
+
+        # A second tab can delete the case while this one still shows proof.
+        peer = context.new_page()
+        peer.goto(page.url)
+        delete = peer.get_by_role("button", name="Delete case " + saved["id"][:10])
+        delete.click()
+        expect(page.locator("#saved-status")).to_have_text("No matching cases.")
         expect(page.locator("#case-output")).to_be_hidden()
+        expect(page.locator("#handoff")).to_have_value("")
+        expect(page.locator("#export-saved")).to_be_hidden()
+        expect(page.locator("#import-fix-result")).to_contain_text("Unverified")
+        expect(page.locator("#import-fix-report")).to_be_disabled()
+        expect(candidate).to_have_value("")
+        assert page.evaluate("localStorage.length") == 0
+
+        # Hold only the open-time digest. A late continuation must not
+        # redisplay an already deleted record, even after a storage clear.
+        key = "vibe.saved-sentry-case.v1:" + saved["id"]
+        peer.evaluate("([key, entry]) => localStorage.setItem(key, JSON.stringify(entry))", [key, saved])
+        open_case = page.get_by_role("button", name="Open case " + saved["id"][:10])
+        expect(open_case).to_be_enabled()
+        page.evaluate("""() => {
+          const digest = crypto.subtle.digest.bind(crypto.subtle);
+          crypto.subtle.digest = (...args) => new Promise(resolve => {
+            window.resumeOpen = async () => resolve(await digest(...args));
+          });
+        }""")
+        open_case.click()
+        page.wait_for_function("typeof window.resumeOpen === 'function'")
+        peer.evaluate("localStorage.clear()")
+        expect(page.locator("#saved-status")).to_have_text("No matching cases.")
+        expect(page.locator("#import-status")).to_contain_text("no longer available")
+        page.evaluate("window.resumeOpen()")
+        expect(page.locator("#case-output")).to_be_hidden()
+        expect(page.locator("#handoff")).to_have_value("")
         assert page.evaluate("localStorage.length") == 0
     finally:
         context.close()

@@ -23,12 +23,22 @@ function cleanRevision(path) {
 export async function proveImportedFix(request, badPort, candidatePort, badDirectory, candidateDirectory) {
   if (!validImportedFixRequest(request)) throw new Error("Use a reviewed imported-case fix request.");
   const { badRevision: bad, candidateRevision: candidate } = request.binding;
-  if (cleanRevision(badDirectory) !== bad || cleanRevision(candidateDirectory) !== candidate) {
+  const checkoutsMatch = () =>
+    cleanRevision(badDirectory) === bad && cleanRevision(candidateDirectory) === candidate;
+  if (!checkoutsMatch()) {
     return createImportedFixReport(request, {
       reason: "checkout_not_verified", state: "unverified", baseline: "not_run", candidate: "not_run",
     });
   }
   const result = await verifyFix(request.case, badPort, candidatePort, { bad, candidate });
+  // A server can still report the expected revision after its checkout
+  // changed. Discard both observations if either checkout drifted.
+  if (!checkoutsMatch()) {
+    return createImportedFixReport(request, {
+      reason: "checkout_changed", state: "unverified", baseline: "unverified",
+      candidate: result.candidate === "not_run" ? "not_run" : "unverified",
+    });
+  }
   return createImportedFixReport(request, {reason: "probe_result", ...result});
 }
 
