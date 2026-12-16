@@ -15,7 +15,7 @@ import { detailPlan } from "./queries.js";
 import { approveTraceMatchRequest, matchApprovedTraceHint, traceMatchPath } from "./imported-trace-match.js";
 import { trafficPlan } from "./release-traffic.js";
 import { browseLogs } from "./log-explorer.js";
-import { readRequestWindow, requestWindowPath } from "./request-window.js";
+import { readRequestWindow, requestWindowCatalog, requestWindowPath } from "./request-window.js";
 import { refreshRegressionAlerts, alertFeedPlan } from "./regression-alerts.js";
 import { transitionPlan } from "./lifecycle.js";
 import {
@@ -328,7 +328,7 @@ function makeWorkspace(options) {
         route.startsWith("/api/v1/incidents?")
       ) {
         const params = new URL(route, "http://localhost").searchParams;
-        return json(200, { demo, ...(!demo ? { logExplorerAvailable: true, alertFeedAvailable: true, traceMatchAvailable: true } : {}), ...scopedMetadata(environment),
+        return json(200, { demo, ...(!demo ? { logExplorerAvailable: true, requestWindowCatalog: requestWindowCatalog(options), alertFeedAvailable: true, traceMatchAvailable: true } : {}), ...scopedMetadata(environment),
           ...(options.deploy ? {deploymentRegistry:store.execute(deployRegistryPlan(options.deploy, options.catalog))} : {}),
           ...store.overview(params, { includeIntake: !demo }) });
       }

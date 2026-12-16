@@ -105,6 +105,23 @@
             <ol id="log-results"></ol>
             <button type="button" id="log-next" hidden>Continue log search</button>
           </details>
+          <details id="request-availability" class="alerts-feed" hidden>
+            <summary>Request availability</summary>
+            <p id="request-availability-note">Uses reported HTTP counts for one route and release. Missing data is not downtime.</p>
+            <form id="request-window-form" aria-describedby="request-availability-note">
+              <label>Service<select id="availability-service" name="service" required></select></label>
+              <label>Route<select id="availability-route" name="route" required></select></label>
+              <label>Method<select id="availability-method" name="method" required></select></label>
+              <label>Release<select id="availability-release" name="release" required></select></label>
+              <label>Time window<select name="minutes">
+                <option value="5">Last 5 minutes</option><option value="15">Last 15 minutes</option>
+                <option value="30">Last 30 minutes</option><option value="60">Last 60 minutes</option>
+              </select></label>
+              <label>End (UTC, optional)<input name="endUtc" type="datetime-local" step="60"></label>
+              <button type="submit">Check availability</button>
+            </form>
+            <div id="request-window-result" class="request-window-result" role="status"></div>
+          </details>
           <details id="alerts-feed" class="alerts-feed" hidden>
             <summary>Regression alerts</summary>
             <div id="alerts-coverage" class="alert-coverage" role="status"></div>

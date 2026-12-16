@@ -5,6 +5,12 @@ const widths = new Map([["5", 5], ["15", 15], ["30", 30], ["60", 60]]);
 const keys = ["service", "route", "method", "release", "minutes"];
 export const requestWindowPath = "/api/v1/request-window";
 
+export function requestWindowCatalog({ catalog }) {
+  const unique = values => [...new Set(values)].sort();
+  return { service: unique(catalog.services), route: unique(catalog.routes),
+    method: [...methods], release: unique(catalog.releases) };
+}
+
 // Evaluate one registered stream, independent of any deployment or incident.
 // Never fill a gap or merge different releases into a request denominator.
 export function requestWindowPlan(params, options, now) {

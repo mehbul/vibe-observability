@@ -290,6 +290,7 @@ def demo(browser, url, folder, token=None):
         expect(page.get_by_role("heading", name="Upstream timeout")).to_be_visible()
         expect(page.locator("#total")).to_have_text("80")
         expect(page.locator("#mode")).to_have_text("Protected fictional preview" if token else "Fictional demo")
+        expect(page.locator("#request-availability")).to_be_hidden()
         expect(page.locator("#intake-headroom")).to_be_hidden()
         if token:
             expect(page.locator("#retention")).to_have_text("Frozen fictional snapshot")

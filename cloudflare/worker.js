@@ -8,7 +8,7 @@ import { approveTraceMatchRequest, matchApprovedTraceHint, traceMatchPath } from
 import { trafficPlan } from "../src/release-traffic.js";
 import { signalPlan } from "../src/signals.js";
 import { browseLogs } from "../src/log-explorer.js";
-import { readRequestWindow, requestWindowPath } from "../src/request-window.js";
+import { readRequestWindow, requestWindowCatalog, requestWindowPath } from "../src/request-window.js";
 import { refreshRegressionAlerts, alertFeedPlan } from "../src/regression-alerts.js";
 import { transitionPlan } from "../src/lifecycle.js";
 import {
@@ -280,6 +280,7 @@ export default {
           demo: false,
           ...scopedMetadata(environment),
           logExplorerAvailable: true,
+          requestWindowCatalog: requestWindowCatalog(options),
           alertFeedAvailable: true,
           traceMatchAvailable: true,
           ...(options.deploy ? {deploymentRegistry:await run(env.DB,deployRegistryPlan(options.deploy, options.catalog))} : {}),

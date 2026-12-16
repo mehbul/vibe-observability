@@ -1,5 +1,12 @@
 # Read a measured request availability window
 
+In a private Vibe workspace, open **Request availability** above the incident
+list. Choose a registered service, route, method and release, then a time
+window. Leave **End (UTC, optional)** blank for the latest closed minute
+or enter a UTC minute to repeat a historical check. The panel shows each
+coverage count separately, and shows the measured rate only for a
+complete window with traffic. It is hidden in the fictional demo and previews.
+
 The private Node and Worker API reads already-finalized request counts
 independently of the incident feed or rollout comparison. It does not start
 a collector, schedule a monitor or configure an SLO.
