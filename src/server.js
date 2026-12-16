@@ -15,6 +15,7 @@ import { detailPlan } from "./queries.js";
 import { approveTraceMatchRequest, matchApprovedTraceHint, traceMatchPath } from "./imported-trace-match.js";
 import { trafficPlan } from "./release-traffic.js";
 import { browseLogs } from "./log-explorer.js";
+import { readRequestWindow, requestWindowPath } from "./request-window.js";
 import { refreshRegressionAlerts, alertFeedPlan } from "./regression-alerts.js";
 import { transitionPlan } from "./lifecycle.js";
 import {
@@ -306,6 +307,10 @@ function makeWorkspace(options) {
           ),
         );
       }
+      if (!demo && (route === requestWindowPath || route.startsWith(requestWindowPath + "?")))
+        return json(200, await readRequestWindow(new URL(route, "http://localhost").searchParams, {
+          options, now: store.clock(), run: plan => store.execute(plan),
+        }));
       if (!demo && (route === "/api/v1/logs" || route.startsWith("/api/v1/logs?")))
         return json(200, await browseLogs(new URL(route, "http://localhost").searchParams, {
           options, now: store.clock(), secret: pinKey, scope: environment ?? "private",

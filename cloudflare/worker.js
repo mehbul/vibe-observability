@@ -8,6 +8,7 @@ import { approveTraceMatchRequest, matchApprovedTraceHint, traceMatchPath } from
 import { trafficPlan } from "../src/release-traffic.js";
 import { signalPlan } from "../src/signals.js";
 import { browseLogs } from "../src/log-explorer.js";
+import { readRequestWindow, requestWindowPath } from "../src/request-window.js";
 import { refreshRegressionAlerts, alertFeedPlan } from "../src/regression-alerts.js";
 import { transitionPlan } from "../src/lifecycle.js";
 import {
@@ -156,7 +157,7 @@ export default {
       if (!scope) throw new InputError("Resource unavailable.", 404);
       const { path, environment } = scope;
       otlp = isOtlp(path);
-      if (url.search && !["/api/v1/incidents", "/api/v1/logs"].includes(path))
+      if (url.search && !["/api/v1/incidents", "/api/v1/logs", requestWindowPath].includes(path))
         throw new InputError("Resource unavailable.", 404);
       if (environment === "staging") env = stage;
       const deploy = deployConfig(env, catalog);
@@ -258,6 +259,9 @@ export default {
           pinKey: env.VIBE_READ_TOKEN,
         }));
       }
+      if (path === requestWindowPath) return json(await readRequestWindow(url.searchParams, {
+        options, now: Date.now(), run: plan => run(env.DB, plan),
+      }));
       if (path === "/api/v1/logs") return json(await browseLogs(url.searchParams, {
         options, now: Date.now(), secret: env.VIBE_READ_TOKEN, scope: environment,
         run: plan => run(env.DB, plan),

@@ -50,7 +50,7 @@ Use the Node SDK to capture a failed request and its child spans. Each private w
 - [Competitive roadmap: Datadog, Coralogix and Sentry](docs/market-roadmap.md)
 - [Market and industry release gates](docs/market-release-gates.md)
 - [Customer evidence, competitor comparison, and local roadmap](docs/market-research-2026-12.md) · [December agent workflow review](docs/market-agent-workflows-2026-12.md)
-- [Instrumented release traffic and HTTP 5xx rates](docs/release-traffic.md)
+- [Instrumented release traffic and HTTP 5xx rates](docs/release-traffic.md) · [Read a measured request availability window](docs/request-availability.md)
 - [Verify a reviewed fix case on localhost and attach it to a pinned incident](docs/local-fix-verification.md)
 
 ## The problem
