@@ -76,8 +76,41 @@ background process is installed or enabled.
    the watch without discarding it. Resume before workspace retention
    expires. Do not use overlapping journals for the same scope and minute.
 
-This covers durable local reconciliation and delivery. It does not install
-per-replica instrumentation, discover scale changes, validate hosted
-throughput, or schedule an SLO. See the independently scoped
+This covers durable local reconciliation and delivery. It does not automatically instrument
+apps, discover scale changes, validate hosted throughput, or schedule an SLO. See the independently scoped
 [availability window](request-availability.md) for what is shown when
 records are complete, missing, partial or explicitly idle.
+
+## Use the opt-in Node producer on the same machine
+
+For a controlled localhost run, a Node HTTP app can open the same local
+journal and attach a meter to the exact configured method and route.
+After the server is listening, start one meter per reviewed replica ID.
+Call `observe(res)` once before handling each selected request, including
+paths that will finish with 4xx or 5xx. Do not overlap two writers with one
+replica ID or mix this integration with manual reports for the same replica.
+
+```js
+import { openRequestCollector } from "./src/request-collector.js";
+import { startNodeRequestMeter } from "./src/node-request-meter.js";
+
+const journal = openRequestCollector(".vibe/collector/requests.sqlite");
+const meter = startNodeRequestMeter(journal, "replica-a");
+
+// In the reviewed handler for the exact configured route/method:
+meter.observe(res);
+
+// On shutdown, stop observing before closing the journal:
+// meter.stop();
+// journal.close();
+```
+
+The meter counts Node's HTTP `finish` event using the response status, not
+traces. It starts at the next full UTC minute after it starts, deliberately
+skips the current minute on restart, and only posts whole minutes that it
+observed. An interrupted minute can be missing rather than reported zero.
+A failed journal write or a detected clock jump stops reporting; inspect
+`meter.flush()` for local status. The workspace ingest token is only needed
+by the separate publisher. This is an explicit same-machine integration,
+not distributed collector discovery or a guarantee that the selected handler
+saw all requests. Do not put the SQLite journal on a shared network mount.

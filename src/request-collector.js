@@ -136,7 +136,8 @@ export function openRequestCollector(path, { init, clock = Date.now } = {}) {
       }
       return status();
     }
-    return { record, status, tick, close: () => db.close() };
+    const meterConfig = () => ({ scope: { ...config.scope }, replicas: [...config.replicas], from: start, until: end });
+    return { record, status, tick, meterConfig, close: () => db.close() };
   } catch (error) {
     db.close();
     throw error;
