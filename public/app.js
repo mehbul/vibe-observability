@@ -1496,16 +1496,34 @@ traceOpen.addEventListener("click", () => {
   if (traceMatch && !traceOpen.disabled) void openTraceEvidence(traceMatch);
 });
 
+const alertCoverageNotes = new Map([
+  ["over_nominal_capacity", ["Scan capacity exceeded", "Recent incident groups exceed the default scan capacity. Check critical incidents directly; some regressions can be missed."]],
+  ["continuation_saved", ["Scan rotation has more to check", "A continuation was saved. Inspect critical incidents directly instead of waiting for the next scan."]],
+  ["multiple_scans_needed", ["Coverage needs multiple scans", "One scan cannot check every recent group. Do not treat silence as recovery."]],
+  ["outside_window", ["Older incidents are outside the scan", "Inspect older retained incidents directly. Their details may still contain useful evidence."]],
+  ["unverified", ["Scan coverage unverified", "This feed cannot confirm when scans ran or which incidents were examined."]],
+]);
+const alertCoverageUnknown = ["Scan coverage unavailable", "The feed did not report a recognized coverage state. Alert history does not establish current health."];
 let alertRequest;
+function showAlertCoverage(coverage) {
+  const status = $("alerts-coverage");
+  const [heading, explanation] = coverage?.assurance === "best_effort"
+    ? (alertCoverageNotes.get(coverage.state) ?? alertCoverageUnknown)
+    : alertCoverageUnknown;
+  status.replaceChildren(el("strong", heading), el("p", explanation));
+}
 async function showAlerts() {
   alertRequest?.abort();
   const current = new AbortController();
   alertRequest = current;
   const content = $("alerts-content");
+  $("alerts-coverage").textContent = "Checking scan coverage…";
   content.textContent = "Checking recorded alerts…";
   try {
-    const {alerts, hasMore} = await get("alerts", current.signal);
-    if (current !== alertRequest) return;
+    const {alerts, hasMore, coverage} = await get("alerts", current.signal);
+    if (current !== alertRequest || current.signal.aborted) return;
+    if (!Array.isArray(alerts)) throw new Error("Invalid alert feed");
+    showAlertCoverage(coverage);
     content.replaceChildren(el("p", alerts.length
       ? "Previously observed evidence. Open the incident for its current state."
       : "No qualifying alert has been recorded. This is not an all-clear."));
@@ -1531,10 +1549,12 @@ async function showAlerts() {
       content.append(card);
     }
     if (hasMore) content.append(el("p", "Showing the 25 newest alerts."));
-    content.append(el("small", "Periodic checks of recent incidents. No external notifications."));
+    content.append(el("small", "Recorded observations are separate from notification delivery."));
   } catch {
-    if (!current.signal.aborted)
+    if (current === alertRequest && !current.signal.aborted) {
+      $("alerts-coverage").textContent = "Scan coverage could not be read.";
       content.textContent = "Alert feed unavailable. Refresh the workspace to try again.";
+    }
   }
 }
 $("alerts-feed").addEventListener("toggle", () => {
@@ -1626,6 +1646,7 @@ async function loadPage(history, focusList = false) {
     $("alerts-feed").hidden = !overview.alertFeedAvailable;
     if (!overview.alertFeedAvailable) {
       alertRequest?.abort();
+      $("alerts-coverage").replaceChildren();
       $("alerts-content").replaceChildren();
     }
     if (overview.alertFeedAvailable && $("alerts-feed").open) void showAlerts();

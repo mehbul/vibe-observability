@@ -14,7 +14,10 @@ The reader-authenticated `GET /api/v1/alerts` returns at most 25 newest alerts, 
 The reader feed includes `coverage` alongside `alerts`. This is a **best-effort
 snapshot**, not a heartbeat, an SLA or a count of missed alerts. It does not
 run detection, change the cursor, or add fields to the webhook or relay.
-The API never reports an all-clear. The inbox UI does not yet show this data.
+The API never reports an all-clear. In the authenticated inbox, open
+**Regression alerts** to see coverage separately from recorded alerts.
+Missing coverage in an older response and a failed fetch have distinct
+messages; neither implies health. Notification delivery is also separate.
 
 | `coverage.state` in priority order | What to do |
 | --- | --- |

@@ -1051,6 +1051,9 @@ footer {
 .alerts-feed summary { cursor: pointer; padding: .25rem; font-weight: 650; }
 .alerts-feed p { font-size: .85rem; }
 .alerts-feed small { display: block; overflow-wrap: anywhere; }
+.alert-coverage { margin-block: .5rem; padding: .5rem .65rem; background: #f6f3ec; color: #463a26; border-inline-start: .2rem solid #80632c; overflow-wrap: anywhere; }
+.alert-coverage:empty { display: none; }
+.alert-coverage p { margin: .25rem 0 0; }
 .alert-item { border-block-start: 1px solid #c8d3e2; padding-block: .75rem; }
 .alert-item button { margin-block-start: .35rem; }
 
