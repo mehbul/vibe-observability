@@ -1315,21 +1315,45 @@ function emptyDetail() {
       clear,
     );
   }
-  const example = el("details", undefined, "first-event");
-  const summary = el("summary", "Send a sample from a local workspace");
-  example.append(
-    summary,
-    el(
-      "p",
-      "In a checkout initialized with npm run setup, open a second terminal and run",
-    ),
-    el("code", "npm run private:sample"),
-    el("p", "Select Refresh when the sender confirms the event."),
+  const privateWorkspace = overview && !overview.demo;
+  if (!privateWorkspace) return statePanel("No incidents here yet", "Refresh to check the inbox again.");
+
+  const paths = el("div", undefined, "first-run-paths");
+  const collect = el("section", undefined, "first-run-path");
+  collect.setAttribute("aria-labelledby", "first-collect");
+  const collectTitle = el("h3", "Collect a failure in Vibe");
+  collectTitle.id = "first-collect";
+  collect.append(collectTitle, el("p",
+    "Send a failed request using the server-side SDK and this workspace’s ingest credential. Only received failures appear in this inbox."));
+  const local = ["127.0.0.1", "localhost", "[::1]"].includes(location.hostname) &&
+    overview.environment !== "staging";
+  if (local) {
+    const example = el("details", undefined, "first-event");
+    example.append(
+      el("summary", "Send a sample from a local workspace"),
+      el("p", "In the checkout you initialized with npm run setup, run this in a second terminal. If the workspace uses a custom port, set PORT to match first."),
+      el("code", "npm run private:sample"),
+      el("p", "After the sender reports success, choose Refresh. Open the incident, review E1 and its trace, then preview the read-only agent brief."),
+    );
+    collect.append(example);
+  } else collect.append(el("p", "After intake, choose Refresh. Review the incident evidence before sharing an agent brief."));
+
+  const bring = el("section", undefined, "first-run-path");
+  bring.setAttribute("aria-labelledby", "first-bring");
+  const bringTitle = el("h3", "Already have a Sentry event?");
+  bringTitle.id = "first-bring";
+  const importLink = el("a", "Open offline Sentry import", "first-run-link");
+  importLink.href = "/import-sentry";
+  bring.append(bringTitle, el("p",
+    "Review a redacted case from a saved event, or try the fictional example. No API key is needed. This won’t add an incident to the inbox."),
   );
+  if (overview.environment !== "staging") bring.append(importLink);
+  else bring.append(el("p", "Use the offline importer from a workspace where you have reader access."));
+  paths.append(collect, bring);
   return statePanel(
     "Connect your first service",
-    "Send a failed request using your server-side SDK and ingest credential. Its release and trace evidence will appear here.",
-    example,
+    "Choose whether to collect a failure here or start from an event you already have.",
+    paths,
   );
 }
 

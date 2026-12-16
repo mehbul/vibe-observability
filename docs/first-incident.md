@@ -2,6 +2,8 @@
 
 **Prerequisite:** Node 24.22.3 and a checkout of this repository. No account, package installation, Collector, API key, Docker, or existing workspace is needed for this exercise.
 
+If you already have a Sentry event, the empty private workspace also links to the [offline importer](sentry-import.md). It creates a redacted case for an agent without adding a failure to the incident inbox. The exercise below goes the other way: it sends actual localhost telemetry to an isolated inbox.
+
 From the repository root:
 
 ```sh

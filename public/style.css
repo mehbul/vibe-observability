@@ -1090,3 +1090,10 @@ footer {
 #trace-status:empty { display: none; }
 .trace-lookup button { min-height: 38px; }
 .trace-pinned-label { font-size: 13px; font-weight: 650; }
+
+.first-run-paths { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 18px; }
+.first-run-path { min-width: 0; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--paper); }
+.first-run-path h3 { margin: 0 0 5px; font-size: 15px; }
+.first-run-path p { margin: 5px 0 9px; }
+.first-run-link { display: inline-block; padding-block: 6px; font-weight: 650; text-underline-offset: 3px; }
+@media (max-width: 960px) { .first-run-paths { grid-template-columns: 1fr; } }
