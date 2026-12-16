@@ -82,7 +82,13 @@ def main():
                 assert staged.status == 201, staged.text()
                 incident = staged.json()["incident"]
                 assert api.get(INBOX + "/" + incident, headers=auth(read)).status == 404
-                assert api.get(INBOX, headers=auth(read)).json()["incidents"] == []
+                production = api.get(INBOX, headers=auth(read)).json()
+                staging = api.get(PREFIX + INBOX, headers=auth(sr)).json()
+                assert production["incidents"] == []
+                assert production["telemetryReceipts"]["channels"][0] == {
+                    "channel": "failures", "state": "not_observed"
+                }
+                assert staging["telemetryReceipts"]["channels"][0]["state"] == "recent"
                 snapshot = api.get(PREFIX + INBOX + "/" + incident, headers=auth(sr)).json()
                 assert snapshot["environment"] == "staging"
                 approval = {"X-Vibe-Trace-Match": "1"}

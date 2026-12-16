@@ -131,6 +131,34 @@ test("headroom uses UTC intake plus stored rows, not visible or matched incident
   assert.deepEqual(meter(), { state: "unknown", asOf: now });
 });
 
+test("receipt freshness is scoped, minute-bounded and never claims completeness", (t) => {
+  const anchor = Date.parse("2026-09-11T12:00:00Z");
+  let now = anchor + 29000;
+  const s = storeFor(t, { clock: () => now, days: 1, daily: 5 });
+  const other = storeFor(t, { clock: () => now });
+  const read = (db = s) => db.overview(new URLSearchParams("q=absent"), { includeIntake: true }).telemetryReceipts;
+  assert.equal("telemetryReceipts" in s.overview(), false);
+  const project = () => Object.fromEntries(read().channels.map((r) => [r.channel, r.state]));
+  assert.deepEqual(project(), { failures: "not_observed", logs: "not_observed", traces: "not_observed", traffic: "not_observed" });
+  const event = { ...sample(), occurredAt: new Date(anchor - 600000).toISOString() };
+  s.ingest(event);
+  assert.deepEqual(read().channels[0], { channel: "failures", state: "recent", receiptMinute: anchor });
+  assert.equal(read(other).channels[0].state, "not_observed");
+  now = anchor + 15 * 60000;
+  assert.equal(s.ingest(event).duplicate, true);
+  assert.throws(() => s.ingest({ ...event, durationMs: 3000 }), { status: 409 });
+  const marker = { type: "deployment", eventId: randomUUID(), service: event.service,
+    release: event.release, previousRelease: "v2.8.1", occurredAt: new Date(now).toISOString() };
+  s.ingestSignal(marker);
+  assert.deepEqual(project(), { failures: "stale", logs: "not_observed", traces: "not_observed", traffic: "not_observed" });
+  now += day;
+  s.prune();
+  assert.equal(s.overview().incidents.length, 0);
+  assert.deepEqual(read().channels[0], { channel: "failures", state: "stale", receiptMinute: anchor });
+  s.db.exec("DELETE FROM telemetry_receipts WHERE channel='failures'");
+  assert.equal(read().channels[0].state, "unavailable");
+});
+
 test("private inbox shows the limiting counter after two writers race for one slot", async (t) => {
   const read = randomBytes(32).toString("hex"), write = randomBytes(32).toString("hex");
   const options = config({
@@ -357,6 +385,8 @@ test("upgrade from schema v1 preserves its rows, daily budget and storage ceilin
     migrations.length,
   );
   assert.equal(migrated.detail(row.incident).events.length, 1);
+  assert.equal(migrated.overview(undefined, { includeIntake: true }).telemetryReceipts.channels[0].receiptMinute,
+    Math.floor(now / 60000) * 60000);
   assert.equal(
     migrated.db.prepare("SELECT used FROM storage_meter").get().used,
     1,

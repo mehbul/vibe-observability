@@ -23,6 +23,7 @@ export const migrations = [
   "013-sample-dimensions.sql",
   "014-ci-registry-capacity.sql",
   "015-event-trace-index.sql",
+  "016-telemetry-receipts.sql",
 ];
 
 export class Store {

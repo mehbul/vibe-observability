@@ -65,6 +65,8 @@ try {
     );
     return {
       rows: rowsRead(rows),
+      receiptRows: rows.at(-1).meta.rows_read,
+      receiptWrites: rows.at(-1).meta.rows_written,
       result: plan.result(rows.map((r) => r.results)),
     };
   }
@@ -80,6 +82,10 @@ try {
   assert.equal(first.result.intake.daily.used, 5000);
   assert.equal(first.result.intake.retained.used, 5000);
   assert.deepEqual(miss.result.intake, first.result.intake);
+  assert.deepEqual(miss.result.telemetryReceipts, first.result.telemetryReceipts);
+  assert.equal(first.result.telemetryReceipts.channels[0].state, "recent");
+  assert.equal(first.receiptRows, 4);
+  assert.equal(first.receiptWrites, 0);
   assert.equal(search.result.incidents.length, 16);
   assert.equal(miss.result.incidents.length, 0);
   assert(rowsRead(prior) >= 5000);

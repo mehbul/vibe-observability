@@ -50,6 +50,29 @@ function intakeSnapshot({ daily, capacity }, now, row) {
   };
 }
 
+const receiptChannels = ["failures", "logs", "traces", "traffic"];
+const minuteMs = 60000;
+const recentMinutes = 15;
+
+// Receipt freshness reports ingestion, not completeness, exporter health,
+// traffic rate, service health, or whether a stream should exist.
+function receiptSnapshot(now, rows) {
+  const current = Math.floor(now / minuteMs);
+  const byChannel = new Map(rows?.map(({channel, minute}) => [channel, minute]));
+  return {
+    asOf: now,
+    recentMinutes,
+    channels: receiptChannels.map((channel) => {
+      const minute = byChannel.get(channel);
+      if (minute === null) return { channel, state: "not_observed" };
+      if (!Number.isSafeInteger(minute) || minute < 0 || minute > current)
+        return { channel, state: "unavailable" };
+      return {channel, state: current - minute < recentMinutes ? "recent" : "stale",
+        receiptMinute: minute * minuteMs};
+    }),
+  };
+}
+
 export function overviewPlan(options, now, params, { includeIntake = false } = {}) {
   const { q, qHash, limit, after } = catalogPage(params);
   const cutoff = now - options.days * day;
@@ -105,8 +128,8 @@ export function overviewPlan(options, now, params, { includeIntake = false } = {
       COALESCE((SELECT used FROM intake_budget WHERE bucket=?),0) AS today
       FROM storage_meter WHERE id=1`,
     [Math.floor(now / day)],
-  ]);
-  function result([rows, bins, meters]) {
+  ], ["SELECT channel, minute FROM telemetry_receipts", []]);
+  function result([rows, bins, meters, receipts]) {
     const hourly = Array(24).fill(0);
     for (const { hour, n } of bins) hourly[hour - startHour] = n;
     const incidents = rows
@@ -121,7 +144,10 @@ export function overviewPlan(options, now, params, { includeIntake = false } = {
       hourly,
       hourlyStart: startHour * hourMs,
       retentionDays: options.days,
-      ...(includeIntake ? { intake: intakeSnapshot(options, now, meters?.[0]) } : {}),
+      ...(includeIntake ? {
+        intake: intakeSnapshot(options, now, meters?.[0]),
+        telemetryReceipts: receiptSnapshot(now, receipts),
+      } : {}),
     };
   }
   return { statements, result };

@@ -1596,6 +1596,32 @@ function renderIntake(intake) {
   );
 }
 
+function renderReceipts(receipts) {
+  const panel = $("telemetry-receipts");
+  const status = $("telemetry-receipt-status");
+  panel.hidden = !Array.isArray(receipts?.channels);
+  status.replaceChildren();
+  if (panel.hidden) return;
+  const channels = { failures: "Failure events", logs: "Logs", traces: "Trace timing", traffic: "Release traffic" };
+  const states = {
+    recent: "Received recently",
+    stale: "No recent receipt",
+    not_observed: "No receipt recorded",
+    unavailable: "Receipt evidence unavailable",
+  };
+  const list = el("ul");
+  for (const [channel, label] of Object.entries(channels)) {
+    const row = receipts.channels.find((entry) => entry?.channel === channel);
+    let state = Object.hasOwn(states, row?.state) ? row.state : "unavailable";
+    if ((state === "recent" || state === "stale") && (!Number.isSafeInteger(row.receiptMinute) || row.receiptMinute < 0 || row.receiptMinute > 8640000000000000))
+      state = "unavailable";
+    const when = state === "recent" || state === "stale" ? " · " + utc(row.receiptMinute) + " (minute)" : "";
+    list.append(el("li", label + ": " + states[state] + when));
+  }
+  if (receipts.recentMinutes === 15) status.append(el("p", "Recent means the current or previous 14 UTC minutes."));
+  status.append(list, el("p", "A receipt is not proof of complete data or service health. Quiet streams may be expected."));
+}
+
 function renderDeploymentRegistry(registry) {
   const status = $("deployment-registry");
   status.hidden = !registry;
@@ -1659,6 +1685,7 @@ async function loadPage(history, focusList = false) {
         : overview.environment === "staging" ? "Staging workspace" : "Private workspace";
     renderEnvironments(overview);
     renderIntake(overview.demo || overview.preview ? null : overview.intake);
+    renderReceipts(overview.demo || overview.preview ? null : overview.telemetryReceipts);
     renderDeploymentRegistry(overview.deploymentRegistry);
     $("range").textContent =
       cursors.length > 1 || overview.hasMore
@@ -1685,6 +1712,7 @@ async function loadPage(history, focusList = false) {
     setTraceLookupAvailable(false);
     renderEnvironments({});
     renderIntake(null);
+    renderReceipts(null);
     renderDeploymentRegistry(null);
     alertRequest?.abort();
     $("alerts-feed").hidden = true;
