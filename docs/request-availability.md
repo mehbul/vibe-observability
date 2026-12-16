@@ -53,4 +53,25 @@ or changes the budget.
 This is groundwork for the good-events/total-events model described in
 [Datadog's metric-based SLOs](https://docs.datadoghq.com/service_level_objectives/metric/)
 and [Coralogix's reliable SLO guidance](https://coralogix.com/docs/user-guides/slos/best-practices/).
-It calculates no target, error budget, burn rate, or health guarantee.
+## Evaluate an availability target
+
+Optionally select **Availability target** with the same route, release and
+time window. The API accepts one `targetBps` integer from 9000 (90%) to
+10000 (100%); for example, `--data-urlencode 'targetBps=9990'` checks 99.9%.
+Without a target the response is unchanged.
+
+When every minute has complete counts and at least one request finished,
+the error budget is the maximum whole number of HTTP 5xx responses the
+target can tolerate: floor(total requests × (1 − target)). For example, a
+99.9% target allows one HTTP 5xx in 1,000 requests but zero in 999. Judgment
+uses exact counts, not the displayed rounded percentage. The response
+contains `objective.status` (`met`, `missed`, or `unknown`) and the budget
+(`allowed`, `used`, `remaining`, `exceededBy`). Empty, idle, incomplete,
+expired, or invalid windows have `status: "unknown"` and `budget: null`.
+An idle window contributes no errors and no successes.
+
+This is an on-demand, request-based SLO preview for a single stream and
+a 5–60 minute window. It uses the existing reader scope and indexed read.
+It does not save targets, merge releases, calculate a multi-day budget or
+burn rate, or schedule an alert. `met` describes only the selected window
+and its producer-reported denominator, not guaranteed service health.
