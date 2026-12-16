@@ -1545,6 +1545,37 @@ let cursors = [null];
 let listRequest;
 let searchTimer;
 
+function renderIntake(intake) {
+  const panel = $("intake-headroom");
+  const summary = $("intake-summary");
+  const info = $("intake-info");
+  panel.hidden = !intake;
+  summary.textContent = "";
+  info.replaceChildren();
+  if (!intake) {
+    panel.open = false;
+    return;
+  }
+  const { state, remaining, daily, retained, asOf } = intake;
+  panel.toggleAttribute("data-warning", state !== "available");
+  if (state === "unknown") {
+    summary.textContent = "Intake capacity unavailable";
+    info.append(el("p", "Check the workspace counters before sending more telemetry."));
+    return;
+  }
+  const rows = remaining === 1 ? "1 row left" : remaining.toLocaleString("en-US") + " rows left";
+  const dailyFull = daily.used >= daily.limit;
+  const retainedFull = retained.used >= retained.limit;
+  const reason = dailyFull && retainedFull ? "both limits" : dailyFull ? "daily limit" : "storage limit";
+  summary.textContent = state === "full" ? "Intake full: " + reason
+    : state === "near_limit" ? "Intake near limit: " + rows : "Intake: " + rows;
+  info.append(
+    el("p", `Today: ${daily.used} / ${daily.limit} rows. Resets at 00:00 UTC.`),
+    el("p", `Stored: ${retained.used} / ${retained.limit} rows. Space returns when expired rows are removed.`),
+    el("p", "Workspace limits only, not provider usage. Last checked " + utc(asOf) + "."),
+  );
+}
+
 function renderDeploymentRegistry(registry) {
   const status = $("deployment-registry");
   status.hidden = !registry;
@@ -1606,6 +1637,7 @@ async function loadPage(history, focusList = false) {
       : overview.environment === "production" ? "Production workspace"
         : overview.environment === "staging" ? "Staging workspace" : "Private workspace";
     renderEnvironments(overview);
+    renderIntake(overview.demo || overview.preview ? null : overview.intake);
     renderDeploymentRegistry(overview.deploymentRegistry);
     $("range").textContent =
       cursors.length > 1 || overview.hasMore
@@ -1631,6 +1663,7 @@ async function loadPage(history, focusList = false) {
     $("mode").textContent = "Disconnected";
     setTraceLookupAvailable(false);
     renderEnvironments({});
+    renderIntake(null);
     renderDeploymentRegistry(null);
     alertRequest?.abort();
     $("alerts-feed").hidden = true;

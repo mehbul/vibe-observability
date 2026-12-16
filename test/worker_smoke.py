@@ -80,6 +80,11 @@ def main():
                 assert api.get("/api/v1/incidents",headers=auth).status == 401
                 assert api.get("/style.css",headers=auth).status == 401
                 reader = {"Authorization":"Bearer "+read}
+                capacity = api.get("/api/v1/incidents?q=absent",headers=reader).json()["intake"]
+                assert capacity["state"] == "available"
+                assert capacity["retained"] == {"used": 2, "limit": 5000}
+                assert capacity["daily"]["limit"] == 1000
+                assert capacity["remaining"] == 1000 - capacity["daily"]["used"]
                 success = {key:event[key] for key in ("service", "release", "route", "method", "occurredAt")}
                 success["dimensions"] = {"region":"eu-west-1","runtime":"node-22"}
                 success.update(type="success",eventId=str(uuid.uuid4()),status=200,durationMs=250)
@@ -233,6 +238,9 @@ def main():
                 assert api.get(detail_path,headers={**auth,"Vibe-Evidence-Version":prior}).status == 409
                 assert api.post(path,data=event,headers=writer).json()["duplicate"]
                 assert api.post(path,data={**event,"eventId":str(uuid.uuid4())},headers=writer).status == 429
+                capacity = api.get("/api/v1/incidents",headers=auth).json()["intake"]
+                assert capacity["state"] == "full" and capacity["remaining"] == 0
+                assert capacity["daily"]["limit"] == 1 and capacity["daily"]["used"] >= 1
                 api.dispose()
         print("Local D1: SQL export restored to fresh state, with matching evidence, deduplication and writable counters.")
 

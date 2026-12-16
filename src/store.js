@@ -98,8 +98,8 @@ export class Store {
   ingestSignal(value) {
     return this.execute(signalPlan(value, this, this.clock()), true);
   }
-  overview(params) {
-    return this.execute(overviewPlan(this, this.clock(), params));
+  overview(params, features) {
+    return this.execute(overviewPlan(this, this.clock(), params, features));
   }
   detail(id) {
     return this.execute(detailPlan(id, this, this.clock()));

@@ -319,7 +319,7 @@ function makeWorkspace(options) {
         const params = new URL(route, "http://localhost").searchParams;
         return json(200, { demo, ...(!demo ? { alertFeedAvailable: true, traceMatchAvailable: true } : {}), ...scopedMetadata(environment),
           ...(options.deploy ? {deploymentRegistry:store.execute(deployRegistryPlan(options.deploy, options.catalog))} : {}),
-          ...store.overview(params) });
+          ...store.overview(params, { includeIntake: !demo }) });
       }
       const match = /^\/api\/v1\/incidents\/([a-f0-9]{24})(\/bundle)?$/.exec(
         route,

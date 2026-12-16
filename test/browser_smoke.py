@@ -290,6 +290,7 @@ def demo(browser, url, folder, token=None):
         expect(page.get_by_role("heading", name="Upstream timeout")).to_be_visible()
         expect(page.locator("#total")).to_have_text("80")
         expect(page.locator("#mode")).to_have_text("Protected fictional preview" if token else "Fictional demo")
+        expect(page.locator("#intake-headroom")).to_be_hidden()
         if token:
             expect(page.locator("#retention")).to_have_text("Frozen fictional snapshot")
         expect(page.get_by_role("checkbox", name="Ask local model for hypotheses")).to_have_count(0)
@@ -480,6 +481,7 @@ def live(browser, folder):
                                 permissions=["clipboard-read","clipboard-write"])
         page.goto(url)
         expect(page.get_by_role("heading", name="Connect your first service")).to_be_visible()
+        expect(page.locator("#intake-summary")).to_have_text("Intake: 10,000 rows left")
         audit(page, "private empty workspace")
         expect(page.get_by_role("region", name="Collect a failure in Vibe")).to_be_visible()
         expect(page.get_by_role("region", name="Already have a Sentry event?")).to_contain_text("won’t add an incident")
@@ -659,7 +661,7 @@ def catalog_pages(browser, folder):
         store.db.close();
     """, db, catalog], check=True)
     env = {"VIBE_READ_TOKEN": read, "VIBE_INGEST_TOKEN": secrets.token_hex(32),
-           "VIBE_DB": db, "VIBE_CATALOG": catalog}
+           "VIBE_DB": db, "VIBE_CATALOG": catalog, "VIBE_MAX_EVENTS": "256"}
     with launch(["npm", "start"], env) as url:
         page = browser.new_page(http_credentials={"username":"viewer", "password":read},
                                 viewport={"width":390,"height":844})
@@ -667,6 +669,16 @@ def catalog_pages(browser, folder):
         nav = page.get_by_role("navigation",name="Incident list")
         expect(nav.get_by_role("button")).to_have_count(25)
         expect(page.locator("#range")).to_contain_text("Page 1")
+        capacity = page.locator("#intake-summary")
+        expect(capacity).to_have_text("Intake full: storage limit")
+        capacity.press("Enter")
+        expect(page.locator("#intake-info")).to_contain_text("Stored: 256 / 256 rows")
+        page.set_viewport_size({"width":320, "height":844})
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        expect(page.locator("#intake-headroom")).to_contain_text("not provider usage")
+        audit(page, "intake storage limit at 320px")
+        capacity.press("Enter")
+        page.set_viewport_size({"width":390, "height":844})
         first = nav.get_by_role("button").first.get_attribute("data-id")
         page.get_by_role("button",name="Next incident page").click()
         expect(page.locator("#range")).to_contain_text("Page 2")
@@ -676,9 +688,14 @@ def catalog_pages(browser, folder):
         expect(nav.get_by_role("button").first).to_have_attribute("data-id",first)
         page.get_by_role("searchbox",name="Filter incidents").fill("legacy-checkout")
         expect(nav.get_by_role("button")).to_have_count(16)
+        expect(capacity).to_have_text("Intake full: storage limit")
         nav.get_by_role("button",name=re.compile("service-15")).click()
         expect(page.locator(".path")).to_contain_text("service-15")
         expect(page.locator(".path")).to_contain_text("/legacy-checkout")
+        page.route("**/api/v1/incidents?*", lambda route: route.fulfill(status=503))
+        page.get_by_role("button", name="Refresh").click()
+        expect(page.locator("#mode")).to_have_text("Disconnected")
+        expect(page.locator("#intake-headroom")).to_be_hidden()
         page.close()
     print("Mobile inbox: next/previous cursor navigation, focus and full catalog search passed.")
 

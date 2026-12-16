@@ -58,7 +58,7 @@ try {
   const rowsRead = (result) =>
     result.reduce((n, row) => n + row.meta.rows_read, 0);
   async function page(params) {
-    const plan = overviewPlan(options, now, new URLSearchParams(params));
+    const plan = overviewPlan(options, now, new URLSearchParams(params), { includeIntake: true });
     const rows = await db.batch(
       plan.statements.map(([sql, args]) => db.prepare(sql).bind(...args)),
     );
@@ -75,6 +75,10 @@ try {
     first.result.hourly.reduce((a, b) => a + b),
     5000,
   );
+  assert.equal(first.result.intake.state, "full");
+  assert.equal(first.result.intake.daily.used, 5000);
+  assert.equal(first.result.intake.retained.used, 5000);
+  assert.deepEqual(miss.result.intake, first.result.intake);
   assert.equal(search.result.incidents.length, 16);
   assert.equal(miss.result.incidents.length, 0);
   assert(rowsRead(prior) >= 5000);

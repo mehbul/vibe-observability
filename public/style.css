@@ -212,6 +212,15 @@ aside,
   padding: 2px 6px;
   font: 11px/1.5 var(--mono);
 }
+#intake-headroom {
+  margin: 0 16px 12px;
+  font-size: 13px;
+  color: var(--quiet);
+  overflow-wrap: anywhere;
+}
+#intake-headroom summary { padding-block: 4px; font-weight: 650; }
+#intake-info p { margin-block: 4px; }
+#intake-headroom[data-warning] summary { color: #873907; }
 .search {
   display: flex;
   gap: 7px;

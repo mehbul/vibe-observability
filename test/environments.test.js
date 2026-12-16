@@ -96,6 +96,10 @@ test("real loopback separates duplicate IDs, deploy evidence, credentials, and a
   const prodOverview = await (await get(prod + api, r)).json();
   assert.equal(prodOverview.environment, "production");
   assert.deepEqual(prodOverview.incidents, []);
+  // Even a no-match search shows only this environment's intake, including traffic.
+  const stageOverview = await (await get(stage + api + "?q=absent", sr)).json();
+  assert.equal(prodOverview.intake.retained.used, 1);
+  assert.equal(stageOverview.intake.retained.used, 2);
   assert.equal((await get(prod + api + "/" + staged.incident, r)).status, 404);
   await send(stage, sw, captureDeployment({
     service: "checkout-api", release: "v2.9.0", previousRelease: "v2.8.1",
