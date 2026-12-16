@@ -1,0 +1,38 @@
+{
+  "version": 1,
+  "target": {
+    "service": "checkout-api",
+    "route": "/checkout",
+    "method": "POST",
+    "release": "v2.9.0",
+    "minuteStart": "2026-01-01T00:00:00.000Z"
+  },
+  "replicas": [
+    "edge-a",
+    "edge-b"
+  ],
+  "reports": [
+    {
+      "service": "checkout-api",
+      "route": "/checkout",
+      "method": "POST",
+      "release": "v2.9.0",
+      "minuteStart": "2026-01-01T00:00:00.000Z",
+      "replica": "edge-a",
+      "coverage": "complete",
+      "totalRequests": 0,
+      "serverErrors": 0
+    },
+    {
+      "service": "checkout-api",
+      "route": "/checkout",
+      "method": "POST",
+      "release": "v2.9.0",
+      "minuteStart": "2026-01-01T00:00:00.000Z",
+      "replica": "edge-b",
+      "coverage": "complete",
+      "totalRequests": 0,
+      "serverErrors": 0
+    }
+  ]
+}

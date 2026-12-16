@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { capture, captureDeployment, captureLog, send, sendReleaseTraffic } from "../src/sdk.js";
+import { reconcileReleaseTraffic } from "../src/reconcile-release-traffic.js";
 import { startFixtureWorkspace } from "./fixture-workspace.js";
 
 const minute = 60_000;
@@ -23,10 +24,11 @@ async function listen(handler, servers) {
 
 // The gateway is the only counting boundary. The transport and responses are
 // real; the short exercise explicitly maps each burst to a fictional minute.
-async function measure(activation, gap) {
+async function measure(activation, mode) {
   const servers = [];
   try {
-    let remaining, next, bucket;
+    let remaining, next, observations, onlyFirst;
+    const roster = ["replica-a", "replica-b"];
     const replicas = await Promise.all([0, 1].map((i) => listen((_, res) => {
       res.writeHead(remaining[i]-- > 0 ? 503 : 200);
       res.end();
@@ -36,8 +38,8 @@ async function measure(activation, gap) {
         res.writeHead(404).end();
         return;
       }
-      const counted = bucket;
-      const index = counted.coverage === "partial" ? 0 : next++ % replicas.length;
+      const index = onlyFirst ? 0 : next++ % replicas.length;
+      const counted = observations[index];
       let status;
       try {
         const response = await fetch(replicas[index] + scope.route, {
@@ -46,8 +48,7 @@ async function measure(activation, gap) {
         status = response.status;
         await response.text();
       } catch {
-        res.writeHead(502).end();
-        return;
+        status = 502;
       }
       res.on("finish", () => {
         counted.totalRequests++;
@@ -57,14 +58,15 @@ async function measure(activation, gap) {
     }, servers);
     const retained = [];
     for (let i = -5; i < 5; ++i) {
-      const partial = gap && i === 2;
-      const count = partial ? 50 : 100;
+      const control = i === 2 ? mode : "complete";
+      onlyFirst = control === "gap";
+      const count = onlyFirst ? 50 : ["missing", "zero"].includes(control) ? 0 : 100;
       next = 0;
       remaining = i < 0 ? [1, 2] : [10, 10];
-      bucket = {
-        ...scope, release: i < 0 ? older : newer, minuteStart: iso(activation + i * minute),
-        coverage: partial ? "partial" : "complete", totalRequests: 0, serverErrors: 0,
-      };
+      const target = { ...scope, release: i < 0 ? older : newer, minuteStart: iso(activation + i * minute) };
+      observations = roster.map(replica => ({
+        ...target, replica, coverage: "complete", totalRequests: 0, serverErrors: 0,
+      }));
       for (let j = 0; j < count; j += 10)
         await Promise.all(Array.from({ length: 10 }, async () => {
           const res = await fetch(edge + scope.route, {
@@ -73,8 +75,13 @@ async function measure(activation, gap) {
           assert.ok(res.status === 200 || res.status === 503);
           await res.text();
         }));
-      assert.equal(bucket.totalRequests, count);
-      retained.push(Object.freeze(bucket));
+      const reports = control === "missing" ? [] : onlyFirst ? observations.slice(0, 1) : observations;
+      const result = reconcileReleaseTraffic({ version: 1, target, replicas: roster, reports });
+      assert.equal(result.state, { complete: "complete", gap: "partial", missing: "missing", zero: "measured_zero" }[control]);
+      if (result.bucket) {
+        assert.equal(result.bucket.totalRequests, count);
+        retained.push(Object.freeze(result.bucket));
+      }
     }
     return retained;
   } finally {
@@ -82,12 +89,14 @@ async function measure(activation, gap) {
   }
 }
 
-export async function verifyReleaseRate({ url, read, write }, { gap = false } = {}) {
+export async function verifyReleaseRate({ url, read, write }, { mode = "complete" } = {}) {
+  assert.ok(["complete", "gap", "missing", "zero"].includes(mode));
+  const incomplete = mode === "gap" || mode === "missing";
   const endpoint = new URL(url);
   assert.equal(endpoint.protocol, "http:");
   assert.equal(endpoint.hostname, "127.0.0.1", "Use a disposable loopback workspace.");
   const activation = Math.floor(Date.now() / minute) * minute - 8 * minute;
-  const buckets = await measure(activation, gap);
+  const buckets = await measure(activation, mode);
   await send(url, write, captureDeployment({
     service: scope.service, release: newer, previousRelease: older, occurredAt: iso(activation),
   }));
@@ -116,21 +125,23 @@ export async function verifyReleaseRate({ url, read, write }, { gap = false } = 
   const { before, after, state } = detail.releaseTraffic;
   assert.deepEqual([before.requests, before.serverErrors, before.errorRate], [500, 15, 0.03]);
   assert.deepEqual([after.requests, after.serverErrors, after.errorRate],
-    gap ? [null, null, null] : [500, 100, 0.20]);
-  assert.equal(state, gap ? "insufficient" : "compared");
-  if (gap) assert.equal(after.partialMinutes, 1);
+    incomplete ? [null, null, null] : mode === "zero" ? [400, 80, 0.20] : [500, 100, 0.20]);
+  assert.equal(state, incomplete ? "insufficient" : "compared");
+  assert.equal(after.partialMinutes, Number(mode === "gap"));
+  assert.equal(after.missingMinutes, Number(mode === "missing"));
   return { state, before, after, trafficRows: buckets.length, retryRows: 0 };
 }
 
 async function main() {
   assert.ok(process.argv.length === 2 ||
-    (process.argv.length === 3 && process.argv[2] === "--gap"), "Use --gap or no arguments.");
+    (process.argv.length === 3 && ["--gap", "--missing", "--zero"].includes(process.argv[2])),
+  "Use --gap, --missing, --zero, or no arguments.");
   const dir = await mkdtemp(join(tmpdir(), "vibe-release-rate-"));
   try {
     const workspace = await startFixtureWorkspace(join(dir, "events.sqlite"), { daily: 13 });
     try {
       console.log(JSON.stringify(await verifyReleaseRate(workspace, {
-        gap: process.argv[2] === "--gap",
+        mode: process.argv[2]?.slice(2) ?? "complete",
       }), null, 2));
     } finally {
       await workspace.close();

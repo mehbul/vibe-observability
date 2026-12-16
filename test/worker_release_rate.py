@@ -10,7 +10,8 @@ from playwright.sync_api import sync_playwright
 from worker_smoke import local_config, local_worker
 
 
-def check(gap):
+def check(mode):
+    incomplete = mode in {"gap", "missing"}
     with tempfile.TemporaryDirectory() as tmp:
         command = ["cloudflare/node_modules/.bin/wrangler"]
         config = local_config(Path(tmp, "db"))
@@ -26,12 +27,12 @@ def check(gap):
             output = subprocess.check_output(
                 ["node", "--input-type=module", "--eval",
                  'import {verifyReleaseRate} from "./scripts/first-release-rate.js"; '
-                 'const {RATE_ORIGIN:url,RATE_READ:read,RATE_WRITE:write,RATE_GAP}=process.env; '
-                 'console.log(JSON.stringify(await verifyReleaseRate({url,read,write}, {gap:RATE_GAP==="1"})));'],
+                 'const {RATE_ORIGIN:url,RATE_READ:read,RATE_WRITE:write,RATE_MODE}=process.env; '
+                 'console.log(JSON.stringify(await verifyReleaseRate({url,read,write}, {mode:RATE_MODE})));'],
                 text=True, env={**env, "RATE_ORIGIN": url, "RATE_READ": read,
-                                "RATE_WRITE": write, "RATE_GAP": "1" if gap else "0"}, timeout=30)
+                                "RATE_WRITE": write, "RATE_MODE": mode}, timeout=30)
             result = json.loads(output)
-            assert result["state"] == ("insufficient" if gap else "compared")
+            assert result["state"] == ("insufficient" if incomplete else "compared")
             with sync_playwright() as pw:
                 api = pw.request.new_context(base_url=url, extra_http_headers={"Authorization": "Bearer " + read})
                 for _ in range(2):
@@ -40,12 +41,13 @@ def check(gap):
                     response = api.get("/api/v1/alerts")
                     assert response.ok, response.text()
                     kinds = [row["kind"] for row in response.json()["alerts"]]
-                    assert kinds == ([] if gap else ["rate_spike"]), kinds
+                    assert kinds == ([] if incomplete else ["rate_spike"]), kinds
                 api.dispose()
-            print("Local D1:", "partial coverage suppressed the rate and alert" if gap
-                  else "3% to 20% with one deduplicated spike alert and 13 accepted rows")
+            assert result["trafficRows"] == (9 if mode == "missing" else 10)
+            assert result["after"]["requests"] == {"complete": 500, "zero": 400, "gap": None, "missing": None}[mode]
+            print(f"Local D1: {mode} reconciliation, persisted coverage and alert checked")
 
 
 if __name__ == "__main__":
-    for gap in (False, True):
-        check(gap)
+    for mode in ("complete", "gap", "missing", "zero"):
+        check(mode)
