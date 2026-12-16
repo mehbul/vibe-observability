@@ -80,6 +80,19 @@ def main():
                 assert api.get("/api/v1/incidents",headers=auth).status == 401
                 assert api.get("/style.css",headers=auth).status == 401
                 reader = {"Authorization":"Bearer "+read}
+                payload = api.get("/api/v1/incidents?q=absent",headers=reader).json()
+                capacity = payload["intake"]
+                by_channel = {r["channel"]:r for r in payload["telemetryReceipts"]["channels"]}
+                assert by_channel["failures"]["state"] == "recent"
+                assert by_channel["failures"]["receiptMinute"] % 60000 == 0
+                assert set((r["channel"], r["state"]) for r in by_channel.values()) == {
+                    ("failures", "recent"), ("logs", "not_observed"),
+                    ("traces", "not_observed"), ("traffic", "not_observed"),
+                }
+                assert capacity["state"] == "available"
+                assert capacity["retained"] == {"used": 2, "limit": 5000}
+                assert capacity["daily"]["limit"] == 1000
+                assert capacity["remaining"] == 1000 - capacity["daily"]["used"]
                 success = {key:event[key] for key in ("service", "release", "route", "method", "occurredAt")}
                 success["dimensions"] = {"region":"eu-west-1","runtime":"node-22"}
                 success.update(type="success",eventId=str(uuid.uuid4()),status=200,durationMs=250)
@@ -187,6 +200,8 @@ def main():
                 projected=json.loads(subprocess.check_output(["node","scripts/replay.js",str(exported)],text=True))
                 assert projected["events"][0]["status"] == 504
                 assert api.get("/cdn-cgi/handler/scheduled?cron=17+%2A+%2A+%2A+%2A").ok
+                before_copy = api.get("/api/v1/incidents",headers=reader).json()["telemetryReceipts"]["channels"]
+                assert next(r for r in before_copy if r["channel"] == "traffic")["state"] == "recent"
                 sentry_import(browser, url, read, widths=(390,))
                 browser.close()
                 api.dispose()
@@ -210,7 +225,11 @@ def main():
                 restored = api.get(detail_path,headers=auth).json()
                 assert restored.pop("evidenceVersion") != snapshot.pop("evidenceVersion")
                 assert restored == snapshot
-                assert api.get("/api/v1/incidents",headers=auth).json()["incidents"][0]["count"] == 3
+                saved_index = api.get("/api/v1/incidents",headers=auth).json()
+                assert saved_index["incidents"][0]["count"] == 3
+                assert [r.get("receiptMinute") for r in saved_index["telemetryReceipts"]["channels"]] == [
+                    r.get("receiptMinute") for r in before_copy
+                ]
                 writer = {"Authorization":"Bearer "+new_write}
                 assert api.post(path,data=event,headers=writer).json()["duplicate"]
                 assert api.post(path,data={**event,"eventId":str(uuid.uuid4())},headers=writer).status == 201
@@ -222,6 +241,10 @@ def main():
             with sync_playwright() as p:
                 api = p.request.new_context(base_url=url)
                 prior = api.get(detail_path,headers=auth).json()["evidenceVersion"]
+                collected = api.get("/api/v1/incidents",headers=auth).json()["telemetryReceipts"]["channels"]
+                assert {r["channel"] for r in collected if r["state"] == "recent"} == {
+                    "failures", "logs", "traces", "traffic"
+                }
                 api.dispose()
         remapped = source_env.replace("gateway-client.ts", "gateway-v2.ts")
         variables.write_text(f"VIBE_READ_TOKEN={new_read}\nVIBE_INGEST_TOKEN={new_write}\n{remapped}VIBE_DAILY_LIMIT=1\n")
@@ -233,6 +256,9 @@ def main():
                 assert api.get(detail_path,headers={**auth,"Vibe-Evidence-Version":prior}).status == 409
                 assert api.post(path,data=event,headers=writer).json()["duplicate"]
                 assert api.post(path,data={**event,"eventId":str(uuid.uuid4())},headers=writer).status == 429
+                capacity = api.get("/api/v1/incidents",headers=auth).json()["intake"]
+                assert capacity["state"] == "full" and capacity["remaining"] == 0
+                assert capacity["daily"]["limit"] == 1 and capacity["daily"]["used"] >= 1
                 api.dispose()
         print("Local D1: SQL export restored to fresh state, with matching evidence, deduplication and writable counters.")
 

@@ -28,6 +28,10 @@ function validOutcome(report) {
   if (report.reason === "checkout_not_verified") {
     return report.state === "unverified" && report.baseline === "not_run" && report.candidate === "not_run";
   }
+  if (report.reason === "checkout_changed") {
+    return report.state === "unverified" && report.baseline === "unverified" &&
+      ["unverified", "not_run"].includes(report.candidate);
+  }
   if (report.reason !== "probe_result") return false;
   if (report.baseline === "matched") {
     return (report.state === "passed" && report.candidate === "matched") ||

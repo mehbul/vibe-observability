@@ -33,7 +33,47 @@ export function catalogPage(params = new URLSearchParams()) {
   return { q, qHash, limit: Number(limit), after };
 }
 
-export function overviewPlan(options, now, params) {
+// These are the same two counters checked by each intake transaction. Expired
+// rows still occupy a slot until pruned. A lowered limit can be below current use.
+function intakeSnapshot({ daily, capacity }, now, row) {
+  if (![daily, capacity].every((n) => Number.isSafeInteger(n) && n > 0) ||
+      ![row?.today, row?.stored].every((n) => Number.isSafeInteger(n) && n >= 0))
+    return { state: "unknown", asOf: now };
+  const remaining = Math.max(0, Math.min(daily - row.today, capacity - row.stored));
+  const near = row.today >= 0.8 * daily || row.stored >= 0.8 * capacity;
+  return {
+    asOf: now,
+    state: remaining === 0 ? "full" : near ? "near_limit" : "available",
+    remaining,
+    daily: { used: row.today, limit: daily, resetsAt: (Math.floor(now / day) + 1) * day },
+    retained: { used: row.stored, limit: capacity },
+  };
+}
+
+const receiptChannels = ["failures", "logs", "traces", "traffic"];
+const minuteMs = 60000;
+const recentMinutes = 15;
+
+// Receipt freshness reports ingestion, not completeness, exporter health,
+// traffic rate, service health, or whether a stream should exist.
+function receiptSnapshot(now, rows) {
+  const current = Math.floor(now / minuteMs);
+  const byChannel = new Map(rows?.map(({channel, minute}) => [channel, minute]));
+  return {
+    asOf: now,
+    recentMinutes,
+    channels: receiptChannels.map((channel) => {
+      const minute = byChannel.get(channel);
+      if (minute === null) return { channel, state: "not_observed" };
+      if (!Number.isSafeInteger(minute) || minute < 0 || minute > current)
+        return { channel, state: "unavailable" };
+      return {channel, state: current - minute < recentMinutes ? "recent" : "stale",
+        receiptMinute: minute * minuteMs};
+    }),
+  };
+}
+
+export function overviewPlan(options, now, params, { includeIntake = false } = {}) {
   const { q, qHash, limit, after } = catalogPage(params);
   const cutoff = now - options.days * day;
   const predicates = ["lastSeen > ?"];
@@ -81,7 +121,15 @@ export function overviewPlan(options, now, params) {
       [startHour, startHour + 23],
     ],
   ];
-  function result([rows, bins]) {
+  // Keep the counters in the page's read transaction, independent of search and
+  // pagination. No telemetry scans, extra round trips, or writes on refresh.
+  if (includeIntake) statements.push([
+    `SELECT used AS stored,
+      COALESCE((SELECT used FROM intake_budget WHERE bucket=?),0) AS today
+      FROM storage_meter WHERE id=1`,
+    [Math.floor(now / day)],
+  ], ["SELECT channel, minute FROM telemetry_receipts", []]);
+  function result([rows, bins, meters, receipts]) {
     const hourly = Array(24).fill(0);
     for (const { hour, n } of bins) hourly[hour - startHour] = n;
     const incidents = rows
@@ -96,6 +144,10 @@ export function overviewPlan(options, now, params) {
       hourly,
       hourlyStart: startHour * hourMs,
       retentionDays: options.days,
+      ...(includeIntake ? {
+        intake: intakeSnapshot(options, now, meters?.[0]),
+        telemetryReceipts: receiptSnapshot(now, receipts),
+      } : {}),
     };
   }
   return { statements, result };

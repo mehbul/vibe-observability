@@ -2,13 +2,15 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
 import { catalogFixture } from "../test/catalog-fixture.js";
-import { ingestPlan, overviewPlan } from "../src/queries.js";
+import { detailPlan, ingestPlan, overviewPlan } from "../src/queries.js";
+import { traceMatchCandidatePlan, traceMatchDetailPlan } from "../src/imported-trace-match.js";
 import { normalize } from "../src/model.js";
 import { signalPlan } from "../src/signals.js";
 import { capture, captureSuccess } from "../src/sdk.js";
 import { cohortStatements } from "../src/cohort.js";
 import { deployRegistryPlan } from "../src/ci-provenance.js";
 import { migrations } from "../src/store.js";
+import { alertFeedPlan } from "../src/regression-alerts.js";
 
 const miniflare = new Miniflare(
   convertV4MiniflareOptions({
@@ -57,12 +59,14 @@ try {
   const rowsRead = (result) =>
     result.reduce((n, row) => n + row.meta.rows_read, 0);
   async function page(params) {
-    const plan = overviewPlan(options, now, new URLSearchParams(params));
+    const plan = overviewPlan(options, now, new URLSearchParams(params), { includeIntake: true });
     const rows = await db.batch(
       plan.statements.map(([sql, args]) => db.prepare(sql).bind(...args)),
     );
     return {
       rows: rowsRead(rows),
+      receiptRows: rows.at(-1).meta.rows_read,
+      receiptWrites: rows.at(-1).meta.rows_written,
       result: plan.result(rows.map((r) => r.results)),
     };
   }
@@ -74,6 +78,14 @@ try {
     first.result.hourly.reduce((a, b) => a + b),
     5000,
   );
+  assert.equal(first.result.intake.state, "full");
+  assert.equal(first.result.intake.daily.used, 5000);
+  assert.equal(first.result.intake.retained.used, 5000);
+  assert.deepEqual(miss.result.intake, first.result.intake);
+  assert.deepEqual(miss.result.telemetryReceipts, first.result.telemetryReceipts);
+  assert.equal(first.result.telemetryReceipts.channels[0].state, "recent");
+  assert.equal(first.receiptRows, 4);
+  assert.equal(first.receiptWrites, 0);
   assert.equal(search.result.incidents.length, 16);
   assert.equal(miss.result.incidents.length, 0);
   assert(rowsRead(prior) >= 5000);
@@ -94,6 +106,25 @@ try {
       miss: miss.rows,
     }),
   );
+  const feed = alertFeedPlan(options, now, "quarter_hour");
+  const feedRows = await db.batch(feed.statements.map(([sql, args]) => db.prepare(sql).bind(...args)));
+  const { coverage } = feed.result(feedRows.map(row => row.results));
+  assert.equal(coverage.state, "multiple_scans_needed");
+  assert.equal(coverage.activeGroupLowerBound, 256);
+  assert.equal(coverage.countCapped, false);
+  assert(rowsRead(feedRows.slice(1)) <= 260);
+  assert(feedRows.every(row => row.meta.rows_written === 0));
+  console.log(JSON.stringify({ alertCoverageRows: rowsRead(feedRows.slice(1)) }));
+  const trace = await db.prepare("SELECT trace,incident FROM events ORDER BY occurred DESC,id LIMIT 1").first();
+  const lookup = traceMatchCandidatePlan(trace.trace, options, now);
+  const lookupRows = await db.batch(lookup.statements.map(([sql, args]) => db.prepare(sql).bind(...args)));
+  assert.equal(lookup.result(lookupRows.map(row => row.results)), trace.incident);
+  assert(rowsRead(lookupRows) <= 32);
+  const tracePlan = traceMatchDetailPlan(trace.trace, trace.incident, options, now, detailPlan);
+  const traceRows = await db.batch(tracePlan.statements.map(([sql, args]) => db.prepare(sql).bind(...args)));
+  assert.equal(tracePlan.result(traceRows.map(row => row.results))?.id, trace.incident);
+  assert(rowsRead(traceRows.slice(0, 2)) <= 64); // additional lookup/witness, not the reused detail query
+  console.log(JSON.stringify({exactTraceLookup: rowsRead(lookupRows), traceMatchOverhead: rowsRead(traceRows.slice(0,2))}));
   const target = inputs[0];
   const cohortOptions = {
     ...options,

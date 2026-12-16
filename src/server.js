@@ -11,7 +11,10 @@ import { isOtlp, otlpPlan, otlpError } from "./otel.js";
 import http from "node:http";
 import { randomBytes } from "node:crypto";
 import { pinEvidence, validEvidenceVersion } from "./evidence-pin.js";
+import { detailPlan } from "./queries.js";
+import { approveTraceMatchRequest, matchApprovedTraceHint, traceMatchPath } from "./imported-trace-match.js";
 import { trafficPlan } from "./release-traffic.js";
+import { browseLogs } from "./log-explorer.js";
 import { refreshRegressionAlerts, alertFeedPlan } from "./regression-alerts.js";
 import { transitionPlan } from "./lifecycle.js";
 import {
@@ -238,7 +241,8 @@ function makeWorkspace(options) {
       const modelRoute =
         req.method === "POST" &&
         /^\/api\/v1\/incidents\/([a-f0-9]{24})\/hypotheses$/.exec(route);
-      if (otlp || (req.method !== "GET" && !modelRoute))
+      const traceMatch = route === traceMatchPath && req.method === "POST";
+      if (otlp || (req.method !== "GET" && !modelRoute && !traceMatch))
         throw new InputError("Method unavailable.", 405);
       if (route === deliveryPath && req.method === "GET") {
         authorizeDelivery(feedToken, req.headers.authorization ?? "", Boolean(req.headers.origin || req.headers["sec-fetch-site"]));
@@ -250,6 +254,26 @@ function makeWorkspace(options) {
           res.setHeader("WWW-Authenticate", environmentChallenge(environment, challenge));
           throw new InputError("Reader credential required.", 401);
         }
+      }
+      if (traceMatch) {
+        if (demo) throw new InputError("Resource unavailable.", 404);
+        approveTraceMatchRequest(
+          req.headers["x-vibe-trace-match"],
+          req.headers.origin,
+          req.headers["sec-fetch-site"],
+          ["http://" + host, "https://" + host],
+        );
+        const run = plan => store.execute(plan);
+        return json(200, await matchApprovedTraceHint(await payload(req), {
+          options: store,
+          now: store.clock(),
+          run,
+          detailPlan,
+          decorateSnapshot: async detail => ({
+            ...detail, ...await incidentSources(detail, sourceMap, options.deploy, run),
+          }),
+          pinKey,
+        }));
       }
       if (modelRoute) {
         const origin = req.headers.origin;
@@ -282,6 +306,11 @@ function makeWorkspace(options) {
           ),
         );
       }
+      if (!demo && (route === "/api/v1/logs" || route.startsWith("/api/v1/logs?")))
+        return json(200, await browseLogs(new URL(route, "http://localhost").searchParams, {
+          options, now: store.clock(), secret: pinKey, scope: environment ?? "private",
+          run: plan => store.execute(plan),
+        }));
       if (route === "/api/v1/alerts" && !demo)
         return json(200, store.execute(alertFeedPlan(store, store.clock())));
       if (files.has(route)) {
@@ -294,9 +323,9 @@ function makeWorkspace(options) {
         route.startsWith("/api/v1/incidents?")
       ) {
         const params = new URL(route, "http://localhost").searchParams;
-        return json(200, { demo, ...(!demo ? { alertFeedAvailable: true } : {}), ...scopedMetadata(environment),
+        return json(200, { demo, ...(!demo ? { logExplorerAvailable: true, alertFeedAvailable: true, traceMatchAvailable: true } : {}), ...scopedMetadata(environment),
           ...(options.deploy ? {deploymentRegistry:store.execute(deployRegistryPlan(options.deploy, options.catalog))} : {}),
-          ...store.overview(params) });
+          ...store.overview(params, { includeIntake: !demo }) });
       }
       const match = /^\/api\/v1\/incidents\/([a-f0-9]{24})(\/bundle)?$/.exec(
         route,

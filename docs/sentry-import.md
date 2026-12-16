@@ -25,7 +25,9 @@ reviewing a real imported event. The case shelf holds up to 20 cases
 in this browser profile and origin. The original event, filename,
 and working inputs are never saved. Search by exception type or case ID,
 open the case again, or delete it from this browser. Deletion does not
-remove previous downloads. Use a private browser profile for sensitive cases.
+remove previous downloads. Deleting or replacing a saved case in another
+tab clears its open preview, export and local proof in this browser when the
+storage change arrives. Use a private browser profile for sensitive cases.
 The fictional example cannot be saved.
 
 To let a local MCP client read a case, choose **Export saved case for MCP**
@@ -64,11 +66,21 @@ node scripts/prove-imported-fix.js vibe-fix-request.json 4001 4002 ./bad ./candi
 
 Select the result JSON in the same workbench. The view compares the case
 and evidence pin, exact reviewed test, and both revisions. The runner
-stops if it cannot independently check the checkouts or reproduce the
-baseline. A wrong served revision is **Unverified**. An attached result
+checks both clean Git revisions before and after probing. If either checkout
+changes or cannot be checked at the end, the result is **Unverified** even
+when both HTTP responses match. These checks are snapshots, not a lock on
+the files or an attestation of the running process. Failure to reproduce the
+baseline or a wrong served revision is **Unverified**. An attached result
 is operator-supplied, not authenticated or executed by the browser. The
 browser does not retain test inputs or results after reopening the case.
 The Sentry release label by itself never identifies either checkout.
+
+For optional [direct import of one Sentry Cloud event](sentry-direct-import.md),
+use the separate read-only CLI and open its minimized JSON in the workbench.
+
+Optionally [link a reviewed exact trace to a retained private incident](imported-trace-match.md).
+This is a separate, explicit reader request; it never adds the trace ID
+to the redacted case, export, or agent handoff.
 
 ## In the terminal
 

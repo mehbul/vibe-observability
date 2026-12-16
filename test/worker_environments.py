@@ -1,5 +1,6 @@
 """Exercise environment scope checks through real loopback Wrangler + D1."""
 import json
+from browser_smoke import audit
 import os
 from pathlib import Path
 import secrets
@@ -15,6 +16,7 @@ import subprocess
 PREFIX = "/env/staging"
 INBOX = "/api/v1/incidents"
 DELIVERY = "/api/v1/alerts/delivery"
+TRACE_MATCH = "/api/v1/imported-cases/trace-match"
 
 
 def main():
@@ -56,6 +58,8 @@ def main():
                 api = p.request.new_context(base_url=url)
                 assert api.get(INBOX, headers=auth(read)).status == 200
                 assert api.get(PREFIX + INBOX, headers=auth(sr)).status == 503
+                assert api.post(PREFIX + TRACE_MATCH, data={"traceId": "a" * 32},
+                                headers={**auth(sr), "X-Vibe-Trace-Match": "1"}).status == 503
                 assert api.get(PREFIX + DELIVERY, headers=auth(sf)).status == 503
                 assert api.post(PREFIX + "/v1/traces", data={}, headers=auth(sw)).status == 503
                 api.dispose()
@@ -79,11 +83,58 @@ def main():
                 assert staged.status == 201, staged.text()
                 incident = staged.json()["incident"]
                 assert api.get(INBOX + "/" + incident, headers=auth(read)).status == 404
-                assert api.get(INBOX, headers=auth(read)).json()["incidents"] == []
+                production = api.get(INBOX, headers=auth(read)).json()
+                staging = api.get(PREFIX + INBOX, headers=auth(sr)).json()
+                assert production["incidents"] == []
+                assert production["telemetryReceipts"]["channels"][0] == {
+                    "channel": "failures", "state": "not_observed"
+                }
+                assert staging["telemetryReceipts"]["channels"][0]["state"] == "recent"
                 snapshot = api.get(PREFIX + INBOX + "/" + incident, headers=auth(sr)).json()
                 assert snapshot["environment"] == "staging"
+                approval = {"X-Vibe-Trace-Match": "1"}
+                trace_hint = {"traceId": event["traceId"]}
+                assert api.post(PREFIX + TRACE_MATCH, data=trace_hint, headers=approval).status == 401
+                assert api.post(PREFIX + TRACE_MATCH, data=trace_hint, headers={**auth(sw), **approval}).status == 401
+                assert api.post(PREFIX + TRACE_MATCH, data=trace_hint, headers={**auth(read), **approval}).status == 401
+                assert api.post(TRACE_MATCH, data=trace_hint, headers={**auth(sr), **approval}).status == 401
+                assert api.post(PREFIX + TRACE_MATCH, data=trace_hint, headers=auth(sr)).status == 403
+                assert api.post(PREFIX + TRACE_MATCH, data=trace_hint,
+                                headers={**auth(sr), **approval, "Origin": "https://other.example"}).status == 403
+                assert api.post(PREFIX + TRACE_MATCH, data=trace_hint,
+                                headers={**auth(sr), **approval, "Sec-Fetch-Site": "cross-site"}).status == 403
+                assert api.post(TRACE_MATCH, data=trace_hint, headers={**auth(read), **approval}).json() == {
+                    "state": "no_exact_match"}
+                stage_match = api.post(PREFIX + TRACE_MATCH, data={"traceId": event["traceId"].upper()},
+                                       headers={**auth(sr), **approval, "Origin": url})
+                assert stage_match.status == 200, stage_match.text()
+                assert stage_match.headers["cache-control"] == "no-store"
+                assert stage_match.json() == {"state": "matched", "incidentId": incident,
+                                              "evidenceVersion": snapshot["evidenceVersion"]}
                 prod = api.post("/api/v1/events", data=event, headers=auth(write))
                 assert prod.status == 201 and prod.json()["incident"] == incident
+                production_match = api.post(TRACE_MATCH, data=trace_hint,
+                                            headers={**auth(read), **approval}).json()
+                assert production_match["state"] == "matched" and production_match["incidentId"] == incident
+                assert production_match["evidenceVersion"] != stage_match.json()["evidenceVersion"]
+
+                logs_path = "/api/v1/logs?severity=warn&q=retry"
+                assert api.get(PREFIX + logs_path, headers=auth(sw)).status == 401
+                assert api.get(PREFIX + logs_path, headers=auth(read)).status == 401
+                log_trace = uuid.uuid4().hex
+                for _ in range(26):
+                    log = {key:event[key] for key in ("service","release","occurredAt")}
+                    log.update(traceId=log_trace, type="log", eventId=str(uuid.uuid4()), stage="upstream", severity="warn", code="retry_scheduled")
+                    assert api.post(PREFIX+"/api/v1/signals", data=log, headers=auth(sw)).status == 201
+                assert api.get(logs_path, headers=auth(read)).json()["logs"] == []
+                first_logs = api.get(PREFIX + logs_path, headers=auth(sr))
+                assert first_logs.status == 200, first_logs.text()
+                first = first_logs.json()
+                assert len(first["logs"]) == 25
+                assert log_trace not in first_logs.text() and log["eventId"] not in first_logs.text()
+                second_url = logs_path + "&cursor=" + first["nextCursor"]
+                assert api.get(second_url, headers=auth(read)).status == 400
+                assert len(api.get(PREFIX + second_url, headers=auth(sr)).json()["logs"]) == 1
 
                 browser = p.chromium.launch(executable_path=os.environ.get("CHROME_BIN"))
                 page = browser.new_page(viewport={"width": 320, "height": 720},
@@ -93,6 +144,28 @@ def main():
                 expect(page.get_by_role("link", name="Staging")).to_have_attribute("aria-current", "page")
                 expect(page.get_by_role("link", name="Production")).to_have_attribute("href", "/")
                 expect(page.locator("#list").get_by_role("button")).to_have_count(1)
+                page.get_by_text("Find incident by trace ID", exact=True).click()
+                field = page.get_by_label("Reviewed trace ID")
+                field.fill(event["traceId"])
+                with page.expect_request("**/env/staging" + TRACE_MATCH) as scoped_request:
+                    page.get_by_role("button", name="Check for exact match").click()
+                assert scoped_request.value.post_data_json == trace_hint
+                expect(field).to_have_value("")
+                with page.expect_request("**/env/staging" + INBOX + "/" + incident) as scoped_open:
+                    page.get_by_role("button", name="Open matched evidence").click()
+                assert scoped_open.value.headers["vibe-evidence-version"] == stage_match.json()["evidenceVersion"]
+                expect(page.get_by_text("Exact trace match · pinned Vibe evidence")).to_be_visible()
+                panel = page.locator("#logs-explorer")
+                panel.locator("summary").press("Enter")
+                panel.get_by_label("Severity").select_option("warn")
+                panel.get_by_label("Match service, release, stage or code").fill("retry")
+                with page.expect_request("**/env/staging/api/v1/logs?*"):
+                    panel.get_by_role("button",name="Search logs").click()
+                expect(panel.locator("li")).to_have_count(25)
+                audit(page, "320px scoped Logs Explorer")
+                panel.get_by_role("button",name="Continue log search").click()
+                expect(panel.locator("li")).to_have_count(1)
+                expect(panel).to_contain_text("End of this search window.")
                 assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
                 browser.close()
                 api.dispose()

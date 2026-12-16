@@ -78,6 +78,14 @@ NODE
 
 Load `STAGING_ACCESS_ID`, `STAGING_ACCESS_SECRET`, `VIBE_READ_TOKEN` and `VIBE_INGEST_TOKEN` from secure storage. The probe disables redirects and sends only generated data.
 
+Before any synthetic write, run the read-only access preflight from the reviewed checkout after the approved hostname and both credential layers are in place:
+
+```sh
+node scripts/check-staging-access.js --origin "https://$STAGING_HOST"
+```
+
+It checks the workspace, two static assets and the incident API with no credentials, a Vibe reader alone, Access alone, Access plus ingest, and Access plus reader. It stops if a forbidden read succeeds, never follows redirects, and does not print credentials or response bodies. Passing this check does not establish tenant isolation, ingestion, durability, or launch readiness; continue the synthetic rehearsal below.
+
 ```sh
 node --input-type=module <<'NODE'
 import assert from "node:assert/strict";

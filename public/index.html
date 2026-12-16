@@ -43,6 +43,14 @@
             <h2 id="index-title">Incident inbox</h2>
             <span class="count" id="count">0</span>
           </div>
+          <details id="intake-headroom" hidden>
+            <summary id="intake-summary" aria-live="polite"></summary>
+            <div id="intake-info"></div>
+            <section id="telemetry-receipts" aria-labelledby="telemetry-receipts-title" hidden>
+              <h3 id="telemetry-receipts-title">Telemetry receipts</h3>
+              <div id="telemetry-receipt-status"></div>
+            </section>
+          </details>
           <label class="search"
             ><span aria-hidden="true">⌕</span
             ><input
@@ -53,6 +61,18 @@
               placeholder="Find an incident"
             /><kbd id="search-shortcut" aria-hidden="true">⌘ K</kbd></label
           >
+          <details id="trace-lookup" class="trace-lookup" hidden>
+            <summary>Find incident by trace ID</summary>
+            <form id="trace-lookup-form" autocomplete="off" novalidate>
+              <label for="trace-hint">Reviewed trace ID</label>
+              <input id="trace-hint" type="text" maxlength="128" spellcheck="false" autocomplete="off"
+                autocapitalize="off" aria-describedby="trace-help" />
+              <p id="trace-help">Enter the full 32-character hex ID from a trace you’ve reviewed. Vibe checks only this private workspace and doesn’t save the ID.</p>
+              <button id="trace-find" type="submit">Check for exact match</button>
+            </form>
+            <p id="trace-status" role="status" aria-live="polite"></p>
+            <button id="trace-open" type="button" hidden>Open matched evidence</button>
+          </details>
           <p class="meta" id="range" aria-live="polite"></p>
           <nav aria-label="Incident list" id="list"></nav>
           <div id="pages" hidden aria-label="Inbox pages">
@@ -67,8 +87,27 @@
               Next
             </button>
           </div>
+          <details id="logs-explorer" class="alerts-feed" hidden>
+            <summary>Logs Explorer</summary>
+            <form id="log-search">
+              <label for="log-window">Time window</label>
+              <select id="log-window" name="window"><option value="1h">Last hour</option><option value="6h">Last 6 hours</option><option value="24h">Last 24 hours</option></select>
+              <label for="log-service">Service (exact)</label>
+              <input id="log-service" name="service" maxlength="64" autocomplete="off">
+              <label for="log-severity">Severity</label>
+              <select id="log-severity" name="severity"><option value="">All severities</option><option value="info">Info</option><option value="warn">Warning</option><option value="error">Error</option></select>
+              <label for="log-literal">Match service, release, stage or code</label>
+              <input id="log-literal" name="q" maxlength="80" autocomplete="off">
+              <button type="submit">Search logs</button>
+            </form>
+            <p>Structured fields only. No raw messages or incident links.</p>
+            <div id="log-status" role="status" tabindex="-1"></div>
+            <ol id="log-results"></ol>
+            <button type="button" id="log-next" hidden>Continue log search</button>
+          </details>
           <details id="alerts-feed" class="alerts-feed" hidden>
             <summary>Regression alerts</summary>
+            <div id="alerts-coverage" class="alert-coverage" role="status"></div>
             <div id="alerts-content"></div>
           </details>
           <section class="pulse" aria-labelledby="activity-title">

@@ -14,6 +14,7 @@ from datetime import datetime, timezone
 import uuid
 from playwright.sync_api import expect, sync_playwright
 from worker_smoke import local_worker, local_config
+from browser_smoke import audit
 
 
 def check():
@@ -41,7 +42,11 @@ def check():
             auth={"Authorization":"Bearer "+feed_token}
             assert api.get(delivery_path,headers=reader).status == 401
             assert api.get("/api/v1/alerts",headers=auth).status == 401
-            assert api.get(delivery_path,headers=auth).json()["alerts"] == []
+            outbound=api.get(delivery_path,headers=auth).json()
+            assert outbound["alerts"] == [] and "coverage" not in outbound
+            pressure=api.get("/api/v1/alerts",headers=reader).json()["coverage"]
+            assert pressure["state"]=="unverified" and pressure["assurance"]=="best_effort"
+            assert pressure["nominalPassesPerDay"]==96 and pressure["activeGroupLowerBound"]==0
             received=[]
             class Receiver(BaseHTTPRequestHandler):
                 def log_message(self, *_):
@@ -95,16 +100,39 @@ def check():
                 receiver.server_close()
                 thread.join()
             browser=pw.chromium.launch(executable_path=os.environ.get("CHROME_BIN") or shutil.which("chromium"))
-            page=browser.new_page(viewport={"width":390,"height":844},http_credentials={"username":"viewer","password":read})
+            page=browser.new_page(viewport={"width":320,"height":844},http_credentials={"username":"viewer","password":read})
             page.goto(url)
             panel=page.locator("#alerts-feed")
             panel.locator("summary").focus()
             page.keyboard.press("Enter")
             expect(panel).to_contain_text("Resolved failure returned")
+            coverage = panel.get_by_role("status")
+            expect(coverage).to_contain_text("Scan coverage unverified")
+            assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+            audit(page, "320px regression coverage")
             panel.get_by_role("button",name="Inspect incident").click()
             expect(page.get_by_role("searchbox")).to_have_value(id)
             expect(page.locator('#detail h2[tabindex="-1"]')).to_be_focused()
+            # Simulated presentation cases use the same private UI; the real
+            # D1 query and the real recorded alert were exercised above.
+            url_pattern = "**/api/v1/alerts"
+            def state_response(response):
+                page.route(url_pattern, lambda route: route.fulfill(status=200, json=response))
+                page.locator("#refresh").click()
+            state_response({"alerts": [], "coverage": {"state": "over_nominal_capacity", "assurance": "best_effort"}})
+            expect(coverage).to_contain_text("Scan capacity exceeded")
+            expect(panel).to_contain_text("This is not an all-clear.")
             assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+            page.unroute(url_pattern)
+            state_response({"alerts": []})
+            expect(coverage).to_contain_text("Scan coverage unavailable")
+            expect(panel).not_to_contain_text("Scan capacity exceeded")
+            page.unroute(url_pattern)
+            page.route(url_pattern, lambda route: route.fulfill(status=503, json={}))
+            page.locator("#refresh").click()
+            expect(coverage).to_have_text("Scan coverage could not be read.")
+            expect(panel).to_contain_text("Alert feed unavailable.")
+            expect(panel).not_to_contain_text("Resolved failure returned")
             browser.close()
             api.dispose()
         print("Local D1/Chromium: signed and deduplicated alert delivery, keyboard disclosure and incident drilldown passed.")

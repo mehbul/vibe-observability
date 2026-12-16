@@ -21,7 +21,7 @@ Use Node 24.22.3 (the version exercised in CI) on a host with persistent local d
 
 ## Workers and D1
 
-The optional Worker serves the same UI and shares SQL plans, validation, authentication and investigation logic with Node. It uses one D1 database per workspace, seven-day retention, 1,000 accepted events/day and a 5,000-event ceiling. The hourly scheduled handler deletes up to 500 expired records per invocation. Reads exclude expired events immediately. The runtime uses no third-party application packages. The development CLI is integrity-locked under `cloudflare/`. npm reports the Wrangler publisher as GitHub Actions and the source as Cloudflare's workers-sdk repository.
+The optional Worker serves the same UI and shares SQL plans, validation, authentication and investigation logic with Node. It uses one D1 database per workspace, seven-day retention, 1,000 accepted events/day and a 5,000-event ceiling. The hourly maintenance tick deletes up to 500 expired records per table; three additional scheduled ticks per hour only run the bounded [regression alert scanner](regression-alerts.md). Reads exclude expired events immediately. The runtime uses no third-party application packages. The development CLI is integrity-locked under `cloudflare/`. npm reports the Wrangler publisher as GitHub Actions and the source as Cloudflare's workers-sdk repository.
 
 To exercise the Worker entirely on your machine from the repository root:
 

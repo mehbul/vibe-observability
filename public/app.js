@@ -1026,7 +1026,7 @@ function localProofPanel(d, getAnswer, record) {
   return section;
 }
 
-function renderDetail(d, row) {
+function renderDetail(d, row, pinned = false) {
   const panel = $("detail");
   panel.replaceChildren();
   let answer = investigate(d.events, d.context), fixReport = null;
@@ -1050,7 +1050,7 @@ function renderDetail(d, row) {
   );
   const facts = el("dl", undefined, "facts");
   for (const [name, value] of [
-    ["Occurrences", row.count],
+    [pinned ? "Sampled failures" : "Occurrences", row.count],
     ["Latest release", latest.release],
     ["Last seen", utc(latest.occurred)],
   ]) {
@@ -1062,9 +1062,10 @@ function renderDetail(d, row) {
     facts,
     handoff(d, () => answer, () => fixReport),
   );
-  if (d.lifecycle) incidentHeader.append(lifecyclePanel(d, row));
-  if (d.github) incidentHeader.append(githubPanel(d, row));
-  if (!overview.demo && d.evidenceVersion)
+  if (pinned) incidentHeader.append(el("p", "Exact trace match · pinned Vibe evidence", "trace-pinned-label"));
+  if (!pinned && d.lifecycle) incidentHeader.append(lifecyclePanel(d, row));
+  if (!pinned && d.github) incidentHeader.append(githubPanel(d, row));
+  if (!pinned && !overview.demo && d.evidenceVersion)
     incidentHeader.append(localProofPanel(d, () => answer, value => { fixReport = value; }));
   panel.append(incidentHeader);
   const body = el("div", undefined, "incident-body");
@@ -1314,25 +1315,51 @@ function emptyDetail() {
       clear,
     );
   }
-  const example = el("details", undefined, "first-event");
-  const summary = el("summary", "Send a sample from a local workspace");
-  example.append(
-    summary,
-    el(
-      "p",
-      "In a checkout initialized with npm run setup, open a second terminal and run",
-    ),
-    el("code", "npm run private:sample"),
-    el("p", "Select Refresh when the sender confirms the event."),
+  const privateWorkspace = overview && !overview.demo;
+  if (!privateWorkspace) return statePanel("No incidents here yet", "Refresh to check the inbox again.");
+
+  const paths = el("div", undefined, "first-run-paths");
+  const collect = el("section", undefined, "first-run-path");
+  collect.setAttribute("aria-labelledby", "first-collect");
+  const collectTitle = el("h3", "Collect a failure in Vibe");
+  collectTitle.id = "first-collect";
+  collect.append(collectTitle, el("p",
+    "Send a failed request using the server-side SDK and this workspace’s ingest credential. Only received failures appear in this inbox."));
+  const local = ["127.0.0.1", "localhost", "[::1]"].includes(location.hostname) &&
+    overview.environment !== "staging";
+  if (local) {
+    const example = el("details", undefined, "first-event");
+    example.append(
+      el("summary", "Send a sample from a local workspace"),
+      el("p", "In the checkout you initialized with npm run setup, run this in a second terminal. If the workspace uses a custom port, set PORT to match first."),
+      el("code", "npm run private:sample"),
+      el("p", "After the sender reports success, choose Refresh. Open the incident, review E1 and its trace, then preview the read-only agent brief."),
+    );
+    collect.append(example);
+  } else collect.append(el("p", "After intake, choose Refresh. Review the incident evidence before sharing an agent brief."));
+
+  const bring = el("section", undefined, "first-run-path");
+  bring.setAttribute("aria-labelledby", "first-bring");
+  const bringTitle = el("h3", "Already have a Sentry event?");
+  bringTitle.id = "first-bring";
+  const importLink = el("a", "Open offline Sentry import", "first-run-link");
+  importLink.href = "/import-sentry";
+  bring.append(bringTitle, el("p",
+    "Review a redacted case from a saved event, or try the fictional example. No API key is needed. This won’t add an incident to the inbox."),
   );
+  if (overview.environment !== "staging") bring.append(importLink);
+  else bring.append(el("p", "Use the offline importer from a workspace where you have reader access."));
+  paths.append(collect, bring);
   return statePanel(
     "Connect your first service",
-    "Send a failed request using your server-side SDK and ingest credential. Its release and trace evidence will appear here.",
-    example,
+    "Choose whether to collect a failure here or start from an event you already have.",
+    paths,
   );
 }
 
 async function select(row, moveFocus = false) {
+  pinnedView = undefined;
+  $("trace-open").disabled = false;
   const request = ++generation;
   selected = row?.id;
   for (const b of $("list").querySelectorAll("button[data-id]"))
@@ -1359,16 +1386,189 @@ async function select(row, moveFocus = false) {
     if (request === generation) panel.setAttribute("aria-busy", "false");
   }
 }
+// The raw hint exists only in the form and a single private request body.
+let traceRequest, traceMatch, pinnedView;
+const traceInput = $("trace-hint");
+const traceStatus = $("trace-status");
+const traceOpen = $("trace-open");
+function forgetLookup() {
+  traceRequest?.abort();
+  traceRequest = undefined;
+  traceInput.value = "";
+  traceMatch = undefined;
+  traceOpen.hidden = true;
+  traceOpen.disabled = false;
+  $("trace-find").disabled = false;
+  traceStatus.textContent = "";
+}
+function setTraceLookupAvailable(available) {
+  $("trace-lookup").hidden = !available;
+  if (!available) forgetLookup();
+}
+$("trace-lookup").addEventListener("toggle", () => {
+  if (!$("trace-lookup").open) forgetLookup();
+});
+window.addEventListener("pagehide", forgetLookup);
+$("trace-lookup-form").addEventListener("submit", async event => {
+  event.preventDefault();
+  if ($("trace-lookup").hidden || traceRequest) return;
+  const hint = traceInput.value;
+  forgetLookup();
+  if (hint.length !== 32 || !/^[a-f0-9]{32}$/i.test(hint) || /^0+$/.test(hint)) {
+    traceStatus.textContent = "Enter one full 32-character hexadecimal trace ID.";
+    traceInput.focus();
+    return;
+  }
+  const controller = new AbortController();
+  traceRequest = controller;
+  $("trace-find").disabled = true;
+  traceStatus.textContent = "Checking this workspace…";
+  try {
+    const response = await fetch(apiUrl("imported-cases/trace-match"), {
+      method: "POST", credentials: "same-origin", cache: "no-store", redirect: "error",
+      headers: { "Content-Type": "application/json", "X-Vibe-Trace-Match": "1" },
+      signal: AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]),
+      body: JSON.stringify({ traceId: hint }),
+    });
+    if (!response.ok) throw new Error();
+    const match = await response.json();
+    if (traceRequest !== controller) return;
+    if (match?.state === "matched" &&
+        typeof match.incidentId === "string" && /^[a-f0-9]{24}$/.test(match.incidentId) &&
+        typeof match.evidenceVersion === "string" && /^[a-f0-9]{64}$/.test(match.evidenceVersion)) {
+      traceMatch = { incidentId: match.incidentId, evidenceVersion: match.evidenceVersion };
+      traceStatus.textContent = "One exact match. Open its pinned evidence to review it.";
+      traceOpen.hidden = false;
+    } else if (match?.state === "no_exact_match") {
+      traceStatus.textContent = "No exact match in retained failures in this workspace.";
+    } else throw new Error();
+  } catch {
+    if (traceRequest === controller)
+      traceStatus.textContent = "Couldn’t check this workspace. No search was run elsewhere.";
+  } finally {
+    if (traceRequest === controller) {
+      traceRequest = undefined;
+      $("trace-find").disabled = false;
+    }
+  }
+});
+async function openTraceEvidence(match, moveFocus = true) {
+  const request = ++generation;
+  const panel = $("detail");
+  pinnedView = match;
+  traceOpen.disabled = true;
+  panel.setAttribute("aria-busy", "true");
+  panel.replaceChildren(statePanel("Opening pinned evidence…", "Checking the snapshot from the exact trace match."));
+  try {
+    const response = await fetch(apiUrl("incidents/" + match.incidentId), {
+      credentials: "same-origin", cache: "no-store", redirect: "error",
+      headers: { "Vibe-Evidence-Version": match.evidenceVersion },
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!response.ok) throw new Error();
+    const detail = await response.json();
+    if (request !== generation) return;
+    if (detail?.id !== match.incidentId || detail?.evidenceVersion !== match.evidenceVersion ||
+        !detail.events?.length) throw new Error();
+    // No raw hint is passed to the incident or its agent brief.
+    const { localModel, ...safeDetail } = detail;
+    selected = match.incidentId;
+    renderList(overview.incidents);
+    renderDetail(safeDetail, { id: detail.id, count: detail.events.length }, true);
+    if (moveFocus) panel.querySelector("h2")?.focus({ preventScroll: window.innerWidth > 760 });
+    traceStatus.textContent = "Opened the exact pinned snapshot.";
+  } catch {
+    if (request !== generation) return;
+    traceMatch = undefined;
+    traceOpen.hidden = true;
+    const message = "The matched evidence changed or is unavailable. Check the trace again to get a new match.";
+    traceStatus.textContent = message;
+    panel.replaceChildren(statePanel("Pinned evidence unavailable", message));
+    if (moveFocus) traceInput.focus();
+  } finally {
+    if (request === generation) {
+      panel.setAttribute("aria-busy", "false");
+      traceOpen.disabled = false;
+    }
+  }
+}
+traceOpen.addEventListener("click", () => {
+  if (traceMatch && !traceOpen.disabled) void openTraceEvidence(traceMatch);
+});
+
+const alertCoverageNotes = new Map([
+  ["over_nominal_capacity", ["Scan capacity exceeded", "Recent incident groups exceed the default scan capacity. Check critical incidents directly; some regressions can be missed."]],
+  ["continuation_saved", ["Scan rotation has more to check", "A continuation was saved. Inspect critical incidents directly instead of waiting for the next scan."]],
+  ["multiple_scans_needed", ["Coverage needs multiple scans", "One scan cannot check every recent group. Do not treat silence as recovery."]],
+  ["outside_window", ["Older incidents are outside the scan", "Inspect older retained incidents directly. Their details may still contain useful evidence."]],
+  ["unverified", ["Scan coverage unverified", "This feed cannot confirm when scans ran or which incidents were examined."]],
+]);
+const alertCoverageUnknown = ["Scan coverage unavailable", "The feed did not report a recognized coverage state. Alert history does not establish current health."];
+let logRequest, logPage, logFilters;
+const logsPanel = $("logs-explorer"), logForm = $("log-search"), logNext = $("log-next");
+function resetLogs() {
+  logRequest?.abort();
+  logPage = logFilters = undefined;
+  logNext.hidden = true;
+  $("log-results").replaceChildren();
+  $("log-status").textContent = "";
+}
+async function loadLogs(filters, cursor) {
+  logRequest?.abort();
+  const request = new AbortController();
+  logRequest = request;
+  const status = $("log-status"), results = $("log-results");
+  if (!cursor) results.replaceChildren();
+  status.textContent = "Checking retained logs…";
+  if (cursor && document.activeElement === logNext) status.focus();
+  logNext.hidden = true;
+  const params = new URLSearchParams(filters);
+  if (cursor) params.set("cursor", cursor);
+  try {
+    const page = await get("logs?" + params, request.signal);
+    if (request !== logRequest || request.signal.aborted) return;
+    if (!Array.isArray(page?.logs)) throw new Error();
+    const items = page.logs.map(row => el("li", utc(row.occurred) + " · " +
+      [row.severity, row.service, row.release, row.stage, row.code].join(" · ")));
+    results.replaceChildren(...items);
+    logPage = page.nextCursor;
+    logNext.hidden = !logPage;
+    status.textContent = (items.length ? items.length + " matching logs." : "No matches in this page.") +
+      (logPage ? " More retained records are available to check." : " End of this search window.");
+  } catch {
+    if (request === logRequest && !request.signal.aborted) {
+      results.replaceChildren();
+      status.textContent = "Log search unavailable or page expired. Check the filters and start a new search.";
+    }
+  }
+}
+logForm.addEventListener("submit", event => {
+  event.preventDefault();
+  logFilters = new URLSearchParams(new FormData(logForm));
+  void loadLogs(logFilters);
+});
+logNext.addEventListener("click", () => { if (logPage && logFilters) void loadLogs(logFilters, logPage); });
+logsPanel.addEventListener("toggle", () => { if (!logsPanel.open) resetLogs(); });
 let alertRequest;
+function showAlertCoverage(coverage) {
+  const status = $("alerts-coverage");
+  const [heading, explanation] = coverage?.assurance === "best_effort"
+    ? (alertCoverageNotes.get(coverage.state) ?? alertCoverageUnknown)
+    : alertCoverageUnknown;
+  status.replaceChildren(el("strong", heading), el("p", explanation));
+}
 async function showAlerts() {
   alertRequest?.abort();
   const current = new AbortController();
   alertRequest = current;
   const content = $("alerts-content");
+  $("alerts-coverage").textContent = "Checking scan coverage…";
   content.textContent = "Checking recorded alerts…";
   try {
-    const {alerts, hasMore} = await get("alerts", current.signal);
-    if (current !== alertRequest) return;
+    const {alerts, hasMore, coverage} = await get("alerts", current.signal);
+    if (current !== alertRequest || current.signal.aborted) return;
+    if (!Array.isArray(alerts)) throw new Error("Invalid alert feed");
+    showAlertCoverage(coverage);
     content.replaceChildren(el("p", alerts.length
       ? "Previously observed evidence. Open the incident for its current state."
       : "No qualifying alert has been recorded. This is not an all-clear."));
@@ -1394,10 +1594,12 @@ async function showAlerts() {
       content.append(card);
     }
     if (hasMore) content.append(el("p", "Showing the 25 newest alerts."));
-    content.append(el("small", "Periodic checks of recent incidents. No external notifications."));
+    content.append(el("small", "Recorded observations are separate from notification delivery."));
   } catch {
-    if (!current.signal.aborted)
+    if (current === alertRequest && !current.signal.aborted) {
+      $("alerts-coverage").textContent = "Scan coverage could not be read.";
       content.textContent = "Alert feed unavailable. Refresh the workspace to try again.";
+    }
   }
 }
 $("alerts-feed").addEventListener("toggle", () => {
@@ -1407,6 +1609,63 @@ $("alerts-feed").addEventListener("toggle", () => {
 let cursors = [null];
 let listRequest;
 let searchTimer;
+
+function renderIntake(intake) {
+  const panel = $("intake-headroom");
+  const summary = $("intake-summary");
+  const info = $("intake-info");
+  panel.hidden = !intake;
+  summary.textContent = "";
+  info.replaceChildren();
+  if (!intake) {
+    panel.open = false;
+    return;
+  }
+  const { state, remaining, daily, retained, asOf } = intake;
+  panel.toggleAttribute("data-warning", state !== "available");
+  if (state === "unknown") {
+    summary.textContent = "Intake capacity unavailable";
+    info.append(el("p", "Check the workspace counters before sending more telemetry."));
+    return;
+  }
+  const rows = remaining === 1 ? "1 row left" : remaining.toLocaleString("en-US") + " rows left";
+  const dailyFull = daily.used >= daily.limit;
+  const retainedFull = retained.used >= retained.limit;
+  const reason = dailyFull && retainedFull ? "both limits" : dailyFull ? "daily limit" : "storage limit";
+  summary.textContent = state === "full" ? "Intake full: " + reason
+    : state === "near_limit" ? "Intake near limit: " + rows : "Intake: " + rows;
+  info.append(
+    el("p", `Today: ${daily.used} / ${daily.limit} rows. Resets at 00:00 UTC.`),
+    el("p", `Stored: ${retained.used} / ${retained.limit} rows. Space returns when expired rows are removed.`),
+    el("p", "Workspace limits only, not provider usage. Last checked " + utc(asOf) + "."),
+  );
+}
+
+function renderReceipts(receipts) {
+  const panel = $("telemetry-receipts");
+  const status = $("telemetry-receipt-status");
+  panel.hidden = !Array.isArray(receipts?.channels);
+  status.replaceChildren();
+  if (panel.hidden) return;
+  const channels = { failures: "Failure events", logs: "Logs", traces: "Trace timing", traffic: "Release traffic" };
+  const states = {
+    recent: "Received recently",
+    stale: "No recent receipt",
+    not_observed: "No receipt recorded",
+    unavailable: "Receipt evidence unavailable",
+  };
+  const list = el("ul");
+  for (const [channel, label] of Object.entries(channels)) {
+    const row = receipts.channels.find((entry) => entry?.channel === channel);
+    let state = Object.hasOwn(states, row?.state) ? row.state : "unavailable";
+    if ((state === "recent" || state === "stale") && (!Number.isSafeInteger(row.receiptMinute) || row.receiptMinute < 0 || row.receiptMinute > 8640000000000000))
+      state = "unavailable";
+    const when = state === "recent" || state === "stale" ? " · " + utc(row.receiptMinute) + " (minute)" : "";
+    list.append(el("li", label + ": " + states[state] + when));
+  }
+  if (receipts.recentMinutes === 15) status.append(el("p", "Recent means the current or previous 14 UTC minutes."));
+  status.append(list, el("p", "A receipt is not proof of complete data or service health. Quiet streams may be expected."));
+}
 
 function renderDeploymentRegistry(registry) {
   const status = $("deployment-registry");
@@ -1454,9 +1713,13 @@ async function loadPage(history, focusList = false) {
     );
     if (current !== listRequest) return;
     overview = data;
+    setTraceLookupAvailable(overview.traceMatchAvailable === true && !overview.demo);
+    logsPanel.hidden = overview.logExplorerAvailable !== true;
+    if (logsPanel.hidden) resetLogs();
     $("alerts-feed").hidden = !overview.alertFeedAvailable;
     if (!overview.alertFeedAvailable) {
       alertRequest?.abort();
+      $("alerts-coverage").replaceChildren();
       $("alerts-content").replaceChildren();
     }
     if (overview.alertFeedAvailable && $("alerts-feed").open) void showAlerts();
@@ -1468,6 +1731,8 @@ async function loadPage(history, focusList = false) {
       : overview.environment === "production" ? "Production workspace"
         : overview.environment === "staging" ? "Staging workspace" : "Private workspace";
     renderEnvironments(overview);
+    renderIntake(overview.demo || overview.preview ? null : overview.intake);
+    renderReceipts(overview.demo || overview.preview ? null : overview.telemetryReceipts);
     renderDeploymentRegistry(overview.deploymentRegistry);
     $("range").textContent =
       cursors.length > 1 || overview.hasMore
@@ -1485,12 +1750,18 @@ async function loadPage(history, focusList = false) {
       overview.incidents.find((r) => r.id === selected) ??
       overview.incidents[0];
     if (focusList) $("list").querySelector("button")?.focus();
-    await select(target);
+    if (pinnedView) await openTraceEvidence(pinnedView, false);
+    else await select(target);
   } catch (e) {
     if (current !== listRequest || current.signal.aborted) return;
     ++generation;
     $("mode").textContent = "Disconnected";
+    setTraceLookupAvailable(false);
     renderEnvironments({});
+    renderIntake(null);
+    renderReceipts(null);
+    logsPanel.hidden = true;
+    resetLogs();
     renderDeploymentRegistry(null);
     alertRequest?.abort();
     $("alerts-feed").hidden = true;

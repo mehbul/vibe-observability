@@ -96,6 +96,99 @@ test("retained capacity and expiry hold independently of daily budget", (t) => {
   s.prune();
   assert.equal(s.db.prepare("SELECT count(*) AS n FROM events").get().n, 0);
 });
+test("headroom uses UTC intake plus stored rows, not visible or matched incidents", (t) => {
+  let now = Date.parse("2026-09-05T23:59:58Z");
+  const reset = now + 2000;
+  const s = storeFor(t, { clock: () => now, daily: 5, capacity: 5, days: 1 });
+  const meter = () => s.overview(new URLSearchParams("q=absent"), { includeIntake: true }).intake;
+  assert.equal("intake" in s.overview(), false); // packaged previews opt out
+  assert.deepEqual(meter(), {
+    state: "available", asOf: now, remaining: 5,
+    daily: { used: 0, limit: 5, resetsAt: reset },
+    retained: { used: 0, limit: 5 },
+  });
+  const event = { ...sample(), occurredAt: new Date(now).toISOString() };
+  s.ingest(event);
+  for (let i = 0; i < 3; i++) s.ingest({ ...event, eventId: randomUUID() });
+  assert.equal(meter().state, "near_limit");
+  assert.equal(meter().remaining, 1);
+  s.ingest({ ...event, eventId: randomUUID() });
+  assert.equal(s.ingest(event).duplicate, true);
+  assert.throws(() => s.ingest({ ...event, eventId: randomUUID() }), { status: 429 });
+  assert.equal(meter().daily.used, 5);
+  assert.equal(meter().remaining, 0);
+  assert.equal(meter().state, "full");
+  now = reset;
+  assert.deepEqual(meter().daily, { used: 0, limit: 5, resetsAt: reset + day });
+  assert.equal(meter().remaining, 0);
+  now += day;
+  assert.equal(s.overview().incidents.length, 0);
+  assert.equal(meter().retained.used, 5);
+  assert.equal(meter().state, "full");
+  s.prune();
+  assert.equal(meter().remaining, 5);
+  s.db.exec("DELETE FROM storage_meter");
+  assert.deepEqual(meter(), { state: "unknown", asOf: now });
+});
+
+test("receipt freshness is scoped, minute-bounded and never claims completeness", (t) => {
+  const anchor = Date.parse("2026-09-11T12:00:00Z");
+  let now = anchor + 29000;
+  const s = storeFor(t, { clock: () => now, days: 1, daily: 5 });
+  const other = storeFor(t, { clock: () => now });
+  const read = (db = s) => db.overview(new URLSearchParams("q=absent"), { includeIntake: true }).telemetryReceipts;
+  assert.equal("telemetryReceipts" in s.overview(), false);
+  const project = () => Object.fromEntries(read().channels.map((r) => [r.channel, r.state]));
+  assert.deepEqual(project(), { failures: "not_observed", logs: "not_observed", traces: "not_observed", traffic: "not_observed" });
+  const event = { ...sample(), occurredAt: new Date(anchor - 600000).toISOString() };
+  s.ingest(event);
+  assert.deepEqual(read().channels[0], { channel: "failures", state: "recent", receiptMinute: anchor });
+  assert.equal(read(other).channels[0].state, "not_observed");
+  now = anchor + 15 * 60000;
+  assert.equal(s.ingest(event).duplicate, true);
+  assert.throws(() => s.ingest({ ...event, durationMs: 3000 }), { status: 409 });
+  const marker = { type: "deployment", eventId: randomUUID(), service: event.service,
+    release: event.release, previousRelease: "v2.8.1", occurredAt: new Date(now).toISOString() };
+  s.ingestSignal(marker);
+  assert.deepEqual(project(), { failures: "stale", logs: "not_observed", traces: "not_observed", traffic: "not_observed" });
+  now += day;
+  s.prune();
+  assert.equal(s.overview().incidents.length, 0);
+  assert.deepEqual(read().channels[0], { channel: "failures", state: "stale", receiptMinute: anchor });
+  s.db.exec("DELETE FROM telemetry_receipts WHERE channel='failures'");
+  assert.equal(read().channels[0].state, "unavailable");
+});
+
+test("private inbox shows the limiting counter after two writers race for one slot", async (t) => {
+  const read = randomBytes(32).toString("hex"), write = randomBytes(32).toString("hex");
+  const options = config({
+    VIBE_READ_TOKEN: read, VIBE_INGEST_TOKEN: write, VIBE_DB: temporary(t),
+    VIBE_DAILY_LIMIT: "1", VIBE_MAX_EVENTS: "3",
+  }, false);
+  const url = await listen(t, options);
+  const headers = (key) => ({ authorization: "Bearer " + key });
+  const index = url + "/api/v1/incidents?q=absent";
+  for (const auth of [{}, headers(write)]) {
+    const response = await fetch(index, { headers: auth });
+    assert.equal(response.status, 401);
+    assert.equal("intake" in await response.json(), false);
+  }
+  const writes = await Promise.all([sample(), sample()].map((body) =>
+    fetch(url + "/api/v1/events", {
+      method: "POST", headers: { ...headers(write), "content-type": "application/json" },
+      body: JSON.stringify(body),
+    })));
+  assert.deepEqual(writes.map((r) => r.status).sort(), [201, 429]);
+  const result = await (await fetch(index, { headers: headers(read) })).json();
+  assert.deepEqual(result.incidents, []);
+  const { asOf } = result.intake;
+  assert.deepEqual(result.intake, {
+    state: "full", asOf, remaining: 0,
+    daily: { used: 1, limit: 1, resetsAt: (Math.floor(asOf / day) + 1) * day },
+    retained: { used: 1, limit: 3 },
+  });
+});
+
 test("telemetry intake rejects free text, unknown labels, invalid values and oversized spans", (t) => {
   const s = storeFor(t);
   for (const invalid of [
@@ -240,6 +333,7 @@ test("demo is read-only, local-host restricted, seeded and account-free", async 
   );
   const index = await fetch(url + "/api/v1/incidents").then((r) => r.json());
   assert.equal(index.demo, true);
+  assert.equal("intake" in index, false);
   assert.equal(index.incidents.length, 4);
   assert.equal(
     index.hourly.reduce((a, b) => a + b),
@@ -291,6 +385,8 @@ test("upgrade from schema v1 preserves its rows, daily budget and storage ceilin
     migrations.length,
   );
   assert.equal(migrated.detail(row.incident).events.length, 1);
+  assert.equal(migrated.overview(undefined, { includeIntake: true }).telemetryReceipts.channels[0].receiptMinute,
+    Math.floor(now / 60000) * 60000);
   assert.equal(
     migrated.db.prepare("SELECT used FROM storage_meter").get().used,
     1,

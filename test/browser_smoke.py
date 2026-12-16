@@ -135,6 +135,15 @@ def sentry_import(browser, url, token=None, widths=(1440, 320)):
         expect(file).to_have_value("")
         expect(revision).to_have_value("")
         expect(panel).to_be_hidden()
+        page.get_by_text("Open an already redacted Vibe case", exact=True).click()
+        redacted = page.get_by_label("Redacted Vibe case JSON")
+        redacted.set_input_files({"name":"raw.json","mimeType":"application/json","buffer":json.dumps(event).encode()})
+        expect(status).to_contain_text("Expected a valid redacted Vibe case")
+        expect(panel).to_be_hidden()
+        redacted.set_input_files({"name":"case.json","mimeType":"application/json","buffer":json.dumps(expected).encode()})
+        expect(status).to_contain_text("Redacted case opened")
+        expect(panel).to_contain_text("src/checkout.js:34")
+        expect(panel).to_contain_text("Unverified. No test was run.")
         assert not requests, requests
         assert not errors, errors
         assert page.evaluate("localStorage.length === 0 && sessionStorage.length === 0")
@@ -195,6 +204,11 @@ def saved_sentry_import(browser, url):
         result.set_input_files({"name":"wrong.json","mimeType":"application/json","buffer":json.dumps(wrong).encode()})
         expect(page.locator("#import-fix-status")).to_contain_text("Result rejected")
         expect(page.locator("#import-fix-result")).to_contain_text("Unverified")
+        changed = {**report, "reason":"checkout_changed", "state":"unverified",
+                   "baseline":"unverified", "candidate":"unverified"}
+        result.set_input_files({"name":"drift.json","mimeType":"application/json","buffer":json.dumps(changed).encode()})
+        expect(page.locator("#import-fix-status")).to_contain_text("checkout changed")
+        expect(page.locator("#import-fix-result")).to_contain_text("Unverified")
         result.set_input_files({"name":"matched.json","mimeType":"application/json","buffer":json.dumps(report).encode()})
         expect(page.locator("#import-fix-result")).to_have_text("Passed · operator-supplied local result.")
         audit(page, "saved Sentry and fix proof at 320px")
@@ -202,8 +216,46 @@ def saved_sentry_import(browser, url):
         candidate.fill("c"*40)
         expect(page.locator("#import-fix-result")).to_contain_text("Unverified")
         expect(result).to_be_disabled()
-        page.get_by_role("button", name="Delete case " + saved["id"][:10]).click()
+        candidate.fill("b"*40)
+        with page.expect_download():
+            page.get_by_role("button", name="Download verification request").click()
+        result.set_input_files({"name":"matched.json","mimeType":"application/json","buffer":json.dumps(report).encode()})
+        expect(page.locator("#import-fix-result")).to_have_text("Passed · operator-supplied local result.")
+
+        # A second tab can delete the case while this one still shows proof.
+        peer = context.new_page()
+        peer.goto(page.url)
+        delete = peer.get_by_role("button", name="Delete case " + saved["id"][:10])
+        delete.click()
+        expect(page.locator("#saved-status")).to_have_text("No matching cases.")
         expect(page.locator("#case-output")).to_be_hidden()
+        expect(page.locator("#handoff")).to_have_value("")
+        expect(page.locator("#export-saved")).to_be_hidden()
+        expect(page.locator("#import-fix-result")).to_contain_text("Unverified")
+        expect(page.locator("#import-fix-report")).to_be_disabled()
+        expect(candidate).to_have_value("")
+        assert page.evaluate("localStorage.length") == 0
+
+        # Hold only the open-time digest. A late continuation must not
+        # redisplay an already deleted record, even after a storage clear.
+        key = "vibe.saved-sentry-case.v1:" + saved["id"]
+        peer.evaluate("([key, entry]) => localStorage.setItem(key, JSON.stringify(entry))", [key, saved])
+        open_case = page.get_by_role("button", name="Open case " + saved["id"][:10])
+        expect(open_case).to_be_enabled()
+        page.evaluate("""() => {
+          const digest = crypto.subtle.digest.bind(crypto.subtle);
+          crypto.subtle.digest = (...args) => new Promise(resolve => {
+            window.resumeOpen = async () => resolve(await digest(...args));
+          });
+        }""")
+        open_case.click()
+        page.wait_for_function("typeof window.resumeOpen === 'function'")
+        peer.evaluate("localStorage.clear()")
+        expect(page.locator("#saved-status")).to_have_text("No matching cases.")
+        expect(page.locator("#import-status")).to_contain_text("no longer available")
+        page.evaluate("window.resumeOpen()")
+        expect(page.locator("#case-output")).to_be_hidden()
+        expect(page.locator("#handoff")).to_have_value("")
         assert page.evaluate("localStorage.length") == 0
     finally:
         context.close()
@@ -238,6 +290,7 @@ def demo(browser, url, folder, token=None):
         expect(page.get_by_role("heading", name="Upstream timeout")).to_be_visible()
         expect(page.locator("#total")).to_have_text("80")
         expect(page.locator("#mode")).to_have_text("Protected fictional preview" if token else "Fictional demo")
+        expect(page.locator("#intake-headroom")).to_be_hidden()
         if token:
             expect(page.locator("#retention")).to_have_text("Frozen fictional snapshot")
         expect(page.get_by_role("checkbox", name="Ask local model for hypotheses")).to_have_count(0)
@@ -428,7 +481,26 @@ def live(browser, folder):
                                 permissions=["clipboard-read","clipboard-write"])
         page.goto(url)
         expect(page.get_by_role("heading", name="Connect your first service")).to_be_visible()
+        expect(page.locator("#intake-summary")).to_have_text("Intake: 10,000 rows left")
         audit(page, "private empty workspace")
+        expect(page.get_by_role("region", name="Collect a failure in Vibe")).to_be_visible()
+        expect(page.get_by_role("region", name="Already have a Sentry event?")).to_contain_text("won’t add an incident")
+        page.get_by_text("Send a sample from a local workspace", exact=True).click()
+        expect(page.get_by_text("npm run private:sample", exact=True)).to_be_visible()
+        expect(page.get_by_text("preview the read-only agent brief", exact=False)).to_be_visible()
+        audit(page, "private empty workspace quickstart expanded")
+        phone = browser.new_page(viewport={"width":320,"height":740},
+                                 http_credentials={"username":"viewer","password":read})
+        phone.goto(url)
+        expect(phone.get_by_role("heading", name="Connect your first service")).to_be_visible()
+        assert phone.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        audit(phone, "private empty workspace at 320px")
+        phone.get_by_role("link", name="Open offline Sentry import").click()
+        phone.get_by_role("button", name="Try an example").click()
+        expect(phone.locator("#import-status")).to_contain_text("Fictional example")
+        phone.go_back()
+        expect(phone.get_by_role("heading", name="Connect your first service")).to_be_visible()
+        phone.close()
         page.route("**/api/v1/incidents", lambda route: route.fulfill(status=503))
         page.get_by_role("button", name="Refresh").click()
         expect(page.get_by_role("heading", name="Workspace unavailable")).to_be_visible()
@@ -589,7 +661,7 @@ def catalog_pages(browser, folder):
         store.db.close();
     """, db, catalog], check=True)
     env = {"VIBE_READ_TOKEN": read, "VIBE_INGEST_TOKEN": secrets.token_hex(32),
-           "VIBE_DB": db, "VIBE_CATALOG": catalog}
+           "VIBE_DB": db, "VIBE_CATALOG": catalog, "VIBE_MAX_EVENTS": "256"}
     with launch(["npm", "start"], env) as url:
         page = browser.new_page(http_credentials={"username":"viewer", "password":read},
                                 viewport={"width":390,"height":844})
@@ -597,6 +669,20 @@ def catalog_pages(browser, folder):
         nav = page.get_by_role("navigation",name="Incident list")
         expect(nav.get_by_role("button")).to_have_count(25)
         expect(page.locator("#range")).to_contain_text("Page 1")
+        capacity = page.locator("#intake-summary")
+        expect(capacity).to_have_text("Intake full: storage limit")
+        capacity.press("Enter")
+        expect(page.locator("#intake-info")).to_contain_text("Stored: 256 / 256 rows")
+        page.set_viewport_size({"width":320, "height":844})
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        expect(page.locator("#intake-headroom")).to_contain_text("not provider usage")
+        receipts = page.get_by_role("region", name="Telemetry receipts")
+        expect(receipts).to_contain_text("Failure events: Received recently")
+        expect(receipts).to_contain_text("Logs: No receipt recorded")
+        expect(receipts).to_contain_text("not proof of complete data")
+        audit(page, "intake storage limit and telemetry receipts at 320px")
+        capacity.press("Enter")
+        page.set_viewport_size({"width":390, "height":844})
         first = nav.get_by_role("button").first.get_attribute("data-id")
         page.get_by_role("button",name="Next incident page").click()
         expect(page.locator("#range")).to_contain_text("Page 2")
@@ -606,9 +692,14 @@ def catalog_pages(browser, folder):
         expect(nav.get_by_role("button").first).to_have_attribute("data-id",first)
         page.get_by_role("searchbox",name="Filter incidents").fill("legacy-checkout")
         expect(nav.get_by_role("button")).to_have_count(16)
+        expect(capacity).to_have_text("Intake full: storage limit")
         nav.get_by_role("button",name=re.compile("service-15")).click()
         expect(page.locator(".path")).to_contain_text("service-15")
         expect(page.locator(".path")).to_contain_text("/legacy-checkout")
+        page.route("**/api/v1/incidents?*", lambda route: route.fulfill(status=503))
+        page.get_by_role("button", name="Refresh").click()
+        expect(page.locator("#mode")).to_have_text("Disconnected")
+        expect(page.locator("#intake-headroom")).to_be_hidden()
         page.close()
     print("Mobile inbox: next/previous cursor navigation, focus and full catalog search passed.")
 
@@ -664,6 +755,8 @@ if __name__ == "__main__":
             with launch(["node","test/vercel-preview-host.mjs"],{"VERCEL_ENV":"preview","VIBE_PREVIEW_TOKEN":token}) as url:
                 demo(browser,url,folder,token)
                 sentry_import(browser, url, token, widths=(390,))
+            from browser_trace_lookup import trace_flow
+            trace_flow(browser)
             live(browser, folder)
             catalog_pages(browser, folder)
             model_assisted(browser, folder)

@@ -103,11 +103,47 @@ export async function refreshRegressionAlerts(run, options, now, rates = { state
   return { examined:batch.length, more:page.length > batch.length };
 }
 
-export function alertFeedPlan(options, now) {
+// Measure current pressure, not historical completeness. Reading a cursor
+// cannot establish that a particular group was checked, or when cron ran.
+const hourlyPasses = 24;
+// Cap the pressure read at the first group beyond a nominal Worker sweep (577).
+// Keep the old small sample for Node; it deliberately cannot prove overload.
+const passesPerDay = { hourly: hourlyPasses, quarter_hour: hourlyPasses * 4, minute: hourlyPasses * 60 };
+const coverageLimit = schedule => (schedule === "quarter_hour" ? passesPerDay.quarter_hour : hourlyPasses) * alertPolicy.scanBatch + 1;
+function coverageStatement(after, now, limit) {
+  const floor = Math.max(after, now - day);
+  return [`SELECT
+    (SELECT COUNT(*) FROM (
+      SELECT 1 FROM incident_catalog INDEXED BY catalog_recency WHERE lastSeen>?
+      ORDER BY lastSeen DESC,id DESC LIMIT ?
+    )) AS active,
+    EXISTS(SELECT 1 FROM alert_scan_cursor WHERE singleton=1 AND last_seen>?) AS continuation,
+    EXISTS(SELECT 1 FROM incident_catalog INDEXED BY catalog_recency
+      WHERE lastSeen>? AND lastSeen<=?) AS older`,
+    [floor, limit, floor, after, floor]];
+}
+
+function scanCoverage({active, continuation, older}, nominalPassesPerDay, limit) {
+  const minimumPasses = Math.ceil(active / alertPolicy.scanBatch);
+  const state = minimumPasses > nominalPassesPerDay ? "over_nominal_capacity" :
+    continuation ? "continuation_saved" :
+    minimumPasses > 1 ? "multiple_scans_needed" :
+    !active && older ? "outside_window" : "unverified";
+  return {
+    state, assurance: "best_effort", windowMs: day, nominalPassesPerDay,
+    activeGroupLowerBound: active, countCapped: active === limit, minimumPasses,
+    continuationSaved: Boolean(continuation), hasOlderRetainedGroups: Boolean(older),
+  };
+}
+
+export function alertFeedPlan(options, now, schedule = "minute") {
+  const after = now - options.days * day;
+  const limit = coverageLimit(schedule);
   return { statements: [[`SELECT id,incident,kind,anchor AS deployedAt,observed AS detectedAt,payload
       FROM regression_alerts WHERE support_from>? ORDER BY anchor DESC,id DESC LIMIT ?`,
-    [now-options.days*day,alertPolicy.feedLimit+1]]],
-    result: ([rows]) => ({
+    [after,alertPolicy.feedLimit+1]], coverageStatement(after, now, limit)],
+    result: ([rows, [pressure]]) => ({
+      coverage: scanCoverage(pressure, passesPerDay[schedule] ?? passesPerDay.minute, limit),
       alerts:rows.slice(0,alertPolicy.feedLimit).map(({payload,...a}) => ({...a,...JSON.parse(payload)})),
       hasMore:rows.length> alertPolicy.feedLimit, policy:alertPolicy,
     }) };

@@ -4,8 +4,10 @@ import { editIssue, githubTriage } from "../src/ownership.js";
 import { isOtlp, otlpPlan, otlpError } from "../src/otel.js";
 import { parseSourceMap } from "../src/source-map-core.js";
 import { pinEvidence, validEvidenceVersion } from "../src/evidence-pin.js";
+import { approveTraceMatchRequest, matchApprovedTraceHint, traceMatchPath } from "../src/imported-trace-match.js";
 import { trafficPlan } from "../src/release-traffic.js";
 import { signalPlan } from "../src/signals.js";
+import { browseLogs } from "../src/log-explorer.js";
 import { refreshRegressionAlerts, alertFeedPlan } from "../src/regression-alerts.js";
 import { transitionPlan } from "../src/lifecycle.js";
 import {
@@ -154,7 +156,7 @@ export default {
       if (!scope) throw new InputError("Resource unavailable.", 404);
       const { path, environment } = scope;
       otlp = isOtlp(path);
-      if (url.search && path !== "/api/v1/incidents")
+      if (url.search && !["/api/v1/incidents", "/api/v1/logs"].includes(path))
         throw new InputError("Resource unavailable.", 404);
       if (environment === "staging") env = stage;
       const deploy = deployConfig(env, catalog);
@@ -221,7 +223,8 @@ export default {
           ),
         );
       }
-      if (otlp || req.method !== "GET")
+      const traceMatch = path === traceMatchPath && req.method === "POST";
+      if (otlp || (req.method !== "GET" && !traceMatch))
         throw new InputError("Method unavailable.", 405);
       if (path === deliveryPath) {
         authorizeDelivery(workerFeedToken(env), auth, req.headers.has("origin") || req.headers.has("sec-fetch-site"));
@@ -232,8 +235,34 @@ export default {
         return json({ error: "Reader credential required." }, 401, {
           "WWW-Authenticate": environmentChallenge(environment, challenge),
         });
+      if (traceMatch) {
+        approveTraceMatchRequest(
+          req.headers.get("x-vibe-trace-match"),
+          req.headers.get("origin"),
+          req.headers.get("sec-fetch-site"),
+          [url.origin],
+        );
+      }
       await verifyDbScope(env.DB, environment);
-      if (path === "/api/v1/alerts") return json(await run(env.DB, alertFeedPlan(options, Date.now())));
+      if (traceMatch) {
+        const scopedRun = plan => run(env.DB, plan);
+        const sourceMap = workerSourceMap(env.VIBE_SOURCE_MAP_JSON);
+        return json(await matchApprovedTraceHint(await parseEvent(req), {
+          options,
+          now: Date.now(),
+          run: scopedRun,
+          detailPlan,
+          decorateSnapshot: async detail => ({
+            ...detail, ...await incidentSources(detail, sourceMap, deploy, scopedRun),
+          }),
+          pinKey: env.VIBE_READ_TOKEN,
+        }));
+      }
+      if (path === "/api/v1/logs") return json(await browseLogs(url.searchParams, {
+        options, now: Date.now(), secret: env.VIBE_READ_TOKEN, scope: environment,
+        run: plan => run(env.DB, plan),
+      }));
+      if (path === "/api/v1/alerts") return json(await run(env.DB, alertFeedPlan(options, Date.now(), "quarter_hour")));
       if (staticFiles.has(path)) {
         // Static assets never need the authorization header.
         const asset = await env.ASSETS.fetch(new Request(url.origin + path));
@@ -246,11 +275,13 @@ export default {
         return json({
           demo: false,
           ...scopedMetadata(environment),
+          logExplorerAvailable: true,
           alertFeedAvailable: true,
+          traceMatchAvailable: true,
           ...(options.deploy ? {deploymentRegistry:await run(env.DB,deployRegistryPlan(options.deploy, options.catalog))} : {}),
           ...(await run(
             env.DB,
-            overviewPlan(options, Date.now(), url.searchParams),
+            overviewPlan(options, Date.now(), url.searchParams, { includeIntake: true }),
           )),
         });
       const match = /^\/api\/v1\/incidents\/([0-9a-f]{24})(\/bundle)?$/.exec(
@@ -305,14 +336,21 @@ export default {
       );
     }
   },
-  async scheduled(_controller, env) {
+  async scheduled(controller, env) {
+    // Keep full retention maintenance hourly; the three extra invocations
+    // only continue alert scanning. Match the checked-in Wrangler expressions.
+    const prune = controller.cron === "17 * * * *";
+    if (!prune && controller.cron !== "2,32,47 * * * *") return;
     const stage = workerScopes(env);
     const scopes = stage ? [[env.DB, "production"], [stage.DB, "staging"]] : [[env.DB, null]];
     await Promise.all(scopes.map(async ([db, environment]) => {
       await verifyDbScope(db, environment);
-      const statements = pruneStatements(bounds, Date.now(), 500);
-      await db.batch(statements.map(([sql, args]) => db.prepare(sql).bind(...args)));
-      await refreshRegressionAlerts((plan) => run(db, plan), bounds, Date.now());
+      const now = Date.now();
+      if (prune) {
+        const statements = pruneStatements(bounds, now, 500);
+        await db.batch(statements.map(([sql, args]) => db.prepare(sql).bind(...args)));
+      }
+      await refreshRegressionAlerts((plan) => run(db, plan), bounds, now);
     }));
   },
 };

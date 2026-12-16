@@ -40,4 +40,6 @@ jobs:
           "$RUNNER_TEMP/vibe-qa/bin/pip" install --only-binary=:all: -r test/requirements.txt
           "$RUNNER_TEMP/vibe-qa/bin/python" test/browser_smoke.py
           "$RUNNER_TEMP/vibe-qa/bin/python" test/worker_smoke.py
+          "$RUNNER_TEMP/vibe-qa/bin/python" test/worker_release_rate.py
+          "$RUNNER_TEMP/vibe-qa/bin/python" test/worker_alert_backlog.py
           VIBE_D1_LOAD=1 "$RUNNER_TEMP/vibe-qa/bin/python" test/worker_smoke.py

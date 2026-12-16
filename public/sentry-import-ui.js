@@ -1,13 +1,13 @@
-import { ImportError, MAX_BYTES, importSentryCase, readOptions } from "./sentry-case.js";
+import { ImportError, MAX_BYTES, importSentryCase, readOptions, validateRedactedSentryCase } from "./sentry-case.js";
 
-import { createSavedCase, parseSavedCase } from "./saved-sentry-case.js";
+import { createSavedCase, maxSavedCaseBytes, parseSavedCase } from "./saved-sentry-case.js";
 
 import { createImportedFixRequest, matchesImportedFixReport } from "./imported-fix-proof.js";
 
 const byId = id => document.getElementById(id);
 const form = byId("import-form"), file = byId("event-file"), status = byId("import-status");
 const output = byId("case-output"), preview = byId("handoff");
-let generation = 0, caseJson = "", currentSaved;
+let generation = 0, caseJson = "", currentSaved, openingId;
 const localShelf = ["127.0.0.1", "localhost", "[::1]"].includes(location.hostname);
 const shelfPrefix = "vibe.saved-sentry-case.v1:";
 const shelfLimit = 20;
@@ -40,6 +40,7 @@ function clear(message = "No case yet. Select a file or try the example.") {
   generation++;
   caseJson = "";
   currentSaved = undefined;
+  openingId = undefined;
   resetProof(true);
   byId("import-fix").hidden = true;
   byId("keep-case").hidden = true;
@@ -54,7 +55,7 @@ function clear(message = "No case yet. Select a file or try the example.") {
 // An edited selection or field must invalidate the previous export immediately.
 form.addEventListener("input", () => clear("Inputs changed. Build a case to review the new result."));
 form.addEventListener("reset", () => clear());
-window.addEventListener("pagehide", () => { form.reset(); clear(); });
+window.addEventListener("pagehide", () => { form.reset(); byId("redacted-case-file").value = ""; clear(); });
 
 function render(data, sample, saved) {
   const { exception, source, release } = data;
@@ -108,6 +109,24 @@ form.addEventListener("submit", async event => {
   }
 });
 
+byId("redacted-case-file").addEventListener("change", async event => {
+  const selected = event.currentTarget.files[0];
+  event.currentTarget.value = "";
+  clear("Reading redacted case on this device…");
+  const request = generation;
+  try {
+    if (!selected || selected.size > maxSavedCaseBytes) throw new Error();
+    const bytes = await selected.arrayBuffer();
+    const input = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+    const data = validateRedactedSentryCase(input);
+    if (request !== generation) return;
+    form.reset();
+    render(data, false);
+    status.textContent = "Redacted case opened. Reported evidence is not independently verified.";
+  } catch {
+    if (request === generation) status.textContent = "Expected a valid redacted Vibe case JSON, without raw event data.";
+  }
+});
 byId("load-example").addEventListener("click", () => {
   form.reset();
   const source = "src/checkout.js";
@@ -185,7 +204,9 @@ byId("import-fix-report").addEventListener("change", async () => {
     if (!matches) throw new Error();
     const label = { passed: "Passed", failed: "Failed", unverified: "Unverified" }[report.state];
     byId("import-fix-result").textContent = label + " · operator-supplied local result.";
-    proofStatus.textContent = "Result matches this case, test, and both revisions. It is not independently attested.";
+    proofStatus.textContent = report.reason === "checkout_changed" ?
+      "A checkout changed or could not be verified after the test. Review both checkouts and run it again." :
+      "Result matches this case, test, and both revisions. It is not independently attested.";
   } catch {
     if (request === proofGeneration) proofStatus.textContent = "Result rejected. It does not match the reviewed request.";
   }
@@ -224,11 +245,18 @@ async function showShelf(message) {
       open.addEventListener("click", async () => {
         clear("Opening saved case…");
         const opening = generation;
+        openingId = id;
         try {
-          const fresh = await parseSavedCase(localStorage.getItem(key), id);
-          if (opening === generation) render(fresh.evidence, false, fresh);
+          const raw = localStorage.getItem(key);
+          const fresh = await parseSavedCase(raw, id);
+          if (opening !== generation) return;
+          // A deletion can precede the storage event while the digest is pending.
+          if (localStorage.getItem(key) !== raw) throw new Error();
+          render(fresh.evidence, false, fresh);
         } catch {
-          if (opening === generation) status.textContent = "This saved case is no longer available.";
+          if (opening === generation) clear("This saved case is no longer available.");
+        } finally {
+          if (opening === generation) openingId = undefined;
         }
       });
       const remove = document.createElement("button");
@@ -238,7 +266,7 @@ async function showShelf(message) {
       remove.addEventListener("click", () => {
         try {
           localStorage.removeItem(key);
-          if (currentSaved?.id === id) clear("Saved case deleted from this browser.");
+          if (currentSaved?.id === id || openingId === id) clear("Saved case deleted from this browser.");
           byId("saved-filter").focus();
           void showShelf("Deleted from this browser. Exports are not affected.");
         } catch { shelfStatus.textContent = "Could not delete the case."; }
@@ -275,10 +303,16 @@ if (localShelf) {
   byId("saved-cases").hidden = false;
   byId("saved-filter").addEventListener("input", () => void showShelf());
   window.addEventListener("storage", event => {
-    if (event.key === null || event.key.startsWith(shelfPrefix)) void showShelf();
+    if (event.key !== null && !event.key.startsWith(shelfPrefix)) return;
+    const activeId = currentSaved?.id ?? openingId;
+    if (activeId && (event.key === null || event.key === shelfPrefix + activeId)) {
+      clear("This saved case is no longer available. Review the saved list.");
+    }
+    void showShelf();
   });
   void showShelf();
 }
 // The HTML stays disabled until the full module graph and handlers are ready.
 clear();
 byId("import-controls").disabled = false;
+byId("redacted-case-file").disabled = false;
