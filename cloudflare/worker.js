@@ -257,7 +257,7 @@ export default {
           pinKey: env.VIBE_READ_TOKEN,
         }));
       }
-      if (path === "/api/v1/alerts") return json(await run(env.DB, alertFeedPlan(options, Date.now())));
+      if (path === "/api/v1/alerts") return json(await run(env.DB, alertFeedPlan(options, Date.now(), "hourly")));
       if (staticFiles.has(path)) {
         // Static assets never need the authorization header.
         const asset = await env.ASSETS.fetch(new Request(url.origin + path));

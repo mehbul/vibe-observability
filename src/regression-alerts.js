@@ -103,11 +103,44 @@ export async function refreshRegressionAlerts(run, options, now, rates = { state
   return { examined:batch.length, more:page.length > batch.length };
 }
 
-export function alertFeedPlan(options, now) {
+// Measure current pressure, not historical completeness. Reading a cursor
+// cannot establish that a particular group was checked, or when cron ran.
+const hourlyPasses = 24;
+const coverageLimit = hourlyPasses * alertPolicy.scanBatch + 1;
+function coverageStatement(after, now) {
+  const floor = Math.max(after, now - day);
+  return [`SELECT
+    (SELECT COUNT(*) FROM (
+      SELECT 1 FROM incident_catalog INDEXED BY catalog_recency WHERE lastSeen>?
+      ORDER BY lastSeen DESC,id DESC LIMIT ?
+    )) AS active,
+    EXISTS(SELECT 1 FROM alert_scan_cursor WHERE singleton=1 AND last_seen>?) AS continuation,
+    EXISTS(SELECT 1 FROM incident_catalog INDEXED BY catalog_recency
+      WHERE lastSeen>? AND lastSeen<=?) AS older`,
+    [floor, coverageLimit, floor, after, floor]];
+}
+
+function scanCoverage({active, continuation, older}, schedule) {
+  const nominalPassesPerDay = schedule === "hourly" ? hourlyPasses : hourlyPasses * 60;
+  const minimumPasses = Math.ceil(active / alertPolicy.scanBatch);
+  const state = minimumPasses > nominalPassesPerDay ? "over_nominal_capacity" :
+    continuation ? "continuation_saved" :
+    minimumPasses > 1 ? "multiple_scans_needed" :
+    !active && older ? "outside_window" : "unverified";
+  return {
+    state, assurance: "best_effort", windowMs: day, nominalPassesPerDay,
+    activeGroupLowerBound: active, countCapped: active === coverageLimit, minimumPasses,
+    continuationSaved: Boolean(continuation), hasOlderRetainedGroups: Boolean(older),
+  };
+}
+
+export function alertFeedPlan(options, now, schedule = "minute") {
+  const after = now - options.days * day;
   return { statements: [[`SELECT id,incident,kind,anchor AS deployedAt,observed AS detectedAt,payload
       FROM regression_alerts WHERE support_from>? ORDER BY anchor DESC,id DESC LIMIT ?`,
-    [now-options.days*day,alertPolicy.feedLimit+1]]],
-    result: ([rows]) => ({
+    [after,alertPolicy.feedLimit+1]], coverageStatement(after, now)],
+    result: ([rows, [pressure]]) => ({
+      coverage: scanCoverage(pressure, schedule),
       alerts:rows.slice(0,alertPolicy.feedLimit).map(({payload,...a}) => ({...a,...JSON.parse(payload)})),
       hasMore:rows.length> alertPolicy.feedLimit, policy:alertPolicy,
     }) };

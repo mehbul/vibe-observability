@@ -41,7 +41,11 @@ def check():
             auth={"Authorization":"Bearer "+feed_token}
             assert api.get(delivery_path,headers=reader).status == 401
             assert api.get("/api/v1/alerts",headers=auth).status == 401
-            assert api.get(delivery_path,headers=auth).json()["alerts"] == []
+            outbound=api.get(delivery_path,headers=auth).json()
+            assert outbound["alerts"] == [] and "coverage" not in outbound
+            pressure=api.get("/api/v1/alerts",headers=reader).json()["coverage"]
+            assert pressure["state"]=="unverified" and pressure["assurance"]=="best_effort"
+            assert pressure["nominalPassesPerDay"]==24 and pressure["activeGroupLowerBound"]==0
             received=[]
             class Receiver(BaseHTTPRequestHandler):
                 def log_message(self, *_):

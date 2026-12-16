@@ -10,6 +10,7 @@ import { capture, captureSuccess } from "../src/sdk.js";
 import { cohortStatements } from "../src/cohort.js";
 import { deployRegistryPlan } from "../src/ci-provenance.js";
 import { migrations } from "../src/store.js";
+import { alertFeedPlan } from "../src/regression-alerts.js";
 
 const miniflare = new Miniflare(
   convertV4MiniflareOptions({
@@ -99,6 +100,15 @@ try {
       miss: miss.rows,
     }),
   );
+  const feed = alertFeedPlan(options, now, "hourly");
+  const feedRows = await db.batch(feed.statements.map(([sql, args]) => db.prepare(sql).bind(...args)));
+  const { coverage } = feed.result(feedRows.map(row => row.results));
+  assert.equal(coverage.state, "over_nominal_capacity");
+  assert.equal(coverage.activeGroupLowerBound, 145);
+  assert.equal(coverage.countCapped, true);
+  assert(rowsRead(feedRows.slice(1)) <= 150);
+  assert(feedRows.every(row => row.meta.rows_written === 0));
+  console.log(JSON.stringify({ alertCoverageRows: rowsRead(feedRows.slice(1)) }));
   const trace = await db.prepare("SELECT trace,incident FROM events ORDER BY occurred DESC,id LIMIT 1").first();
   const lookup = traceMatchCandidatePlan(trace.trace, options, now);
   const lookupRows = await db.batch(lookup.statements.map(([sql, args]) => db.prepare(sql).bind(...args)));

@@ -9,4 +9,40 @@ The reader-authenticated `GET /api/v1/alerts` returns at most 25 newest alerts, 
 - **Noise and retention:** a recurrence episode is identified by incident, resolution and deployment; a spike is identified by endpoint and deployment, even when multiple incident types reference it. Repeat observations do not create new rows. Separate deployments less than 30 minutes apart are suppressed for the same alert type and scope, comparing deployment timestamps. At most 256 observations survive in the environment database; retention also hides observations when their earliest supporting timestamp expires. Each alert reflects what was observed when recorded; later telemetry can change present evidence.
 - **Coverage:** on startup and every minute, the private local Node service checks a rotating page of up to six incident groups active in the last 24 hours. The Worker uses the same evaluator on its configured maintenance schedule (hourly by default). Only the latest evidence in each examined group qualifies. Changes between checks may be missed; a service with no recorded incident is outside this release's scanner. At large volume, scanning all groups takes multiple cycles. An empty feed is **not an all-clear**. Use **Refresh** to reread results, not to force detection.
 
+## Reading scan pressure
+
+The reader feed includes `coverage` alongside `alerts`. This is a **best-effort
+snapshot**, not a heartbeat, an SLA or a count of missed alerts. It does not
+run detection, change the cursor, or add fields to the webhook or relay.
+The API never reports an all-clear. The inbox UI does not yet show this data.
+
+| `coverage.state` in priority order | What to do |
+| --- | --- |
+| `over_nominal_capacity` | Even a single pass over the active groups would need more checks than the default daily schedule. Inspect critical incidents directly; do not rely on notification delivery. |
+| `continuation_saved` | A recent cursor exists. The previous rotation had another page; groups may have moved or aged out since. |
+| `multiple_scans_needed` | More than six groups are in scope; a single check cannot inspect all of them. |
+| `outside_window` | No active groups remain but older retained groups exist. Inspect their incident details separately. |
+| `unverified` | None of those conditions applies. This does not establish that even one check ran. |
+
+`windowMs` is 24 hours. `activeGroupLowerBound` counts groups in the scan
+window, stopping at 145 (`countCapped: true` means **at least** 145).
+`minimumPasses` is a lower bound for one static sweep, not remaining passes
+or a time estimate. `continuationSaved` and `hasOlderRetainedGroups` report
+those facts independently of the highest-priority state. Expired groups
+are excluded even before pruning. No IDs or timestamps from the cursor
+are returned. `nominalPassesPerDay` models only the default schedule (24 for
+the hourly Worker, 1,440 for Node), not a custom cron or actual uptime.
+The capped count cannot establish overload for a large Node installation.
+The added indexed query read 147 rows and wrote none with 5,000 events in
+256 groups on local D1 (`node cloudflare/catalog-cost.mjs`); this is not a
+production billing guarantee.
+
+**Measured limit.** In the SQLite regression test, the same qualifying
+recurrence was the oldest group just before simulated hourly checks.
+With 144 groups the first alert appeared at hour 23. With 145 groups it
+did not appear at all in 25 checks, although the incident still showed the
+recurrence. Advancing time, failures on existing groups, delayed cron and
+concurrent writes can change the outcome. This test is not a hosted run.
+Detection, retention and notification schedules are unchanged.
+
 Local checks: `node --test test/regression-alerts.test.js`; with the project's pinned Wrangler and Chromium/Playwright installed, `python3 test/regression_alert_browser.py` runs a real local D1 cron evaluation and keyboard drilldown.

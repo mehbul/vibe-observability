@@ -99,21 +99,86 @@ test("release-backed recurrence and measured spike survive refresh/restart; simi
       assert.equal((await fetch(url,{headers:{authorization:"Bearer "+credential}})).status,401);
     const result=await fetch(url,{headers:{authorization:"Bearer "+ws.read}});
     assert.equal(result.status,200);
-    assert.deepEqual((await result.json()).alerts.map(a=>a.id),ids);
+    const response=await result.json();
+    assert.deepEqual(response.alerts.map(a=>a.id),ids);
+    assert.equal(response.coverage.nominalPassesPerDay,1440);
+    assert.equal(response.coverage.assurance,"best_effort");
     assert.equal((await fetch(url,{method:"POST",headers:{authorization:"Bearer "+ws.read}})).status,405);
     const bundle=await fetch(ws.url+"/api/v1/incidents/"+incident+"/bundle",{headers:{authorization:"Bearer "+ws.read}});
     assert.ok(!(await bundle.text()).includes("rate_spike"));
   } finally {await ws.close();}
 });
 
-test("bounded scanner rotates without starving retained recent incidents", async () => {
+test("bounded scanner rotates across a small static catalog without claiming full coverage", async () => {
   const now=Date.now(),store=new Store(":memory:",{catalog,clock:()=>now});
   try {
     for(const svc of ["checkout-api","order-sync"]) for(const kind of ["timeout","capacity","http_error","invalid_response","missing_resource"])
       store.ingest(failure(now,before,{kind,service:svc}));
+    assert.equal(feed(store,now).coverage.state,"multiple_scans_needed");
     assert.deepEqual(await scan(store,now),{examined:6,more:true});
+    assert.equal(feed(store,now).coverage.state,"continuation_saved");
     assert.deepEqual(await scan(store,now),{examined:4,more:false});
     assert.deepEqual(await scan(store,now),{examined:6,more:true});
     assert.equal(feed(store,now).alerts.length,0);
   } finally { store.db.close(); }
+});
+
+// Mirror the checked-in hourly Worker schedule with a frozen clock. This
+// exercises the shared query plan, not a live Cloudflare scheduled trigger.
+test("hourly pressure is visible before an eligible recurrence ages out of scan range", async () => {
+  const T = Date.parse("2026-12-14T10:17:00Z");
+  const labels = Array.from({length: 12}, (_, i) => i);
+  const expanded = {
+    ...catalog, services: [...catalog.services, ...labels.map(i => "service-" + i)],
+    routes: [...catalog.routes, ...labels.map(i => "/route-" + i)],
+  };
+  for (const groups of [144, 145]) {
+    let now = T - 6 * minute;
+    const store = new Store(":memory:", {catalog: expanded, clock: () => now,
+      days: 7, daily: 1000, capacity: 5000});
+    const hourly = () => store.execute(alertFeedPlan(store, now, "hourly"));
+    try {
+      const {incident} = store.ingest(failure(now, before));
+      now = T - 3 * minute;
+      transition(store, incident, "resolved", now);
+      now = T - 2 * minute;
+      store.ingestSignal(deploy(now, before, after));
+      now = T - minute;
+      store.ingest(failure(now, after));
+      now = T;
+      assert.ok(store.detail(incident).lifecycle.recurrence);
+      for (let i = 0; i < groups - 1; i++) {
+        store.ingest(failure(now, before, {service: "service-" + Math.floor(i/12), route: "/route-" + i%12}));
+      }
+      const changes = () => store.db.prepare("SELECT total_changes() AS n").get().n;
+      const prior = changes();
+      const pressure = hourly().coverage;
+      assert.deepEqual(pressure, {
+        state: groups === 145 ? "over_nominal_capacity" : "multiple_scans_needed",
+        assurance: "best_effort", windowMs: day, nominalPassesPerDay: 24,
+        activeGroupLowerBound: groups, countCapped: groups === 145,
+        minimumPasses: groups === 145 ? 25 : 24,
+        continuationSaved: false, hasOlderRetainedGroups: false,
+      });
+      assert.equal(feed(store,now).coverage.state, "multiple_scans_needed"); // Node is not hourly.
+      assert.equal(changes(), prior);
+      let first = null;
+      for (let tick = 0; tick <= 24; tick++) {
+        now = T + tick * 60 * minute;
+        await scan(store, now);
+        const {alerts, coverage} = hourly();
+        if (tick === 0) assert.equal(coverage.continuationSaved, true);
+        assert.ok(alerts.length <= 1);
+        if (alerts.some(a => a.incident === incident) && first === null) first = tick;
+      }
+      assert.equal(first, groups === 145 ? null : 23);
+      assert.ok(store.detail(incident).lifecycle.recurrence);
+      assert.equal(hourly().coverage.state, "outside_window");
+      assert.equal(hourly().coverage.hasOlderRetainedGroups, true);
+      now += 7 * day;
+      assert.equal(hourly().coverage.state, "unverified");
+      assert.equal(hourly().coverage.hasOlderRetainedGroups, false);
+      assert.equal(hourly().coverage.activeGroupLowerBound, 0);
+    } finally { store.db.close(); }
+  }
 });
