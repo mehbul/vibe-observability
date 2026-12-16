@@ -1549,6 +1549,96 @@ logForm.addEventListener("submit", event => {
 });
 logNext.addEventListener("click", () => { if (logPage && logFilters) void loadLogs(logFilters, logPage); });
 logsPanel.addEventListener("toggle", () => { if (!logsPanel.open) resetLogs(); });
+const requestPanel = $("request-availability"), requestForm = $("request-window-form");
+const requestResult = $("request-window-result");
+const requestKeys = ["service", "route", "method", "release"];
+const requestStates = new Map([
+  ["measured", ["Measured availability", "Fraction of completed requests that did not return HTTP 5xx."]],
+  ["measured_zero", ["Measured idle", "Every minute reported zero requests. No availability rate."]],
+  ["incomplete", ["Incomplete coverage", "Some minutes are missing or partial. No availability rate."]],
+  ["missing", ["No data reported", "No minute counts were received for this selection. This does not mean zero traffic."]],
+  ["unavailable", ["Window unavailable", "Vibe cannot verify this window. No availability rate."]],
+]);
+const percent = new Intl.NumberFormat(undefined, { style: "percent", maximumFractionDigits: 6 });
+let requestCatalog, windowRequest;
+function clearRequestWindow() {
+  windowRequest?.abort();
+  windowRequest = undefined;
+  requestResult.replaceChildren();
+}
+function configureRequestWindow(catalog) {
+  const valid = requestKeys.every(key => Array.isArray(catalog?.[key]) &&
+    catalog[key].length > 0 && catalog[key].length <= 128 &&
+    catalog[key].every(value => typeof value === "string" && value.length > 0));
+  requestPanel.hidden = !valid;
+  const signature = valid ? JSON.stringify(catalog) : undefined;
+  if (signature === requestCatalog) return;
+  clearRequestWindow();
+  requestCatalog = signature;
+  for (const key of requestKeys) {
+    const select = $("availability-" + key);
+    const options = valid ? catalog[key].map(value => new Option(value, value)) : [];
+    const previous = select.value;
+    select.replaceChildren(new Option("Choose " + key, ""), ...options);
+    select.value = valid && catalog[key].includes(previous) ? previous : "";
+  }
+}
+function describeRequestWindow(data, filters) {
+  const label = requestStates.get(data?.state);
+  const { coverage, totals, availability, window: range } = data ?? {};
+  if (!label || !requestKeys.every(key => data.scope?.[key] === filters.get(key)) ||
+      range?.expectedMinutes !== Number(filters.get("minutes")) ||
+      !Number.isFinite(Date.parse(range.from)) || !Number.isFinite(Date.parse(range.to))) throw new Error();
+  const result = [el("strong", label[0]), el("p", label[1]),
+    el("p", utc(range.from) + " to " + utc(range.to) + " (end exclusive).")];
+  if (coverage) {
+    const parts = [coverage.complete, coverage.partial, coverage.missing];
+    if (!parts.every(n => Number.isSafeInteger(n) && n >= 0) ||
+        parts.reduce((a, b) => a + b, 0) !== range.expectedMinutes) throw new Error();
+    result.push(el("p", parts[0] + " complete · " + parts[1] + " partial · " + parts[2] + " missing"));
+  }
+  if (data.state === "measured") {
+    if (!coverage || coverage.complete !== range.expectedMinutes || !Number.isFinite(availability) ||
+        availability < 0 || availability > 1 || !Number.isSafeInteger(totals?.requests) ||
+        totals.requests < 1 || !Number.isSafeInteger(totals.serverErrors) || totals.serverErrors < 0 ||
+        totals.serverErrors > totals.requests || availability !== (totals.requests - totals.serverErrors) / totals.requests)
+      throw new Error();
+    const rounded = percent.format(availability);
+    const rate = availability < 1 && rounded === percent.format(1) ? "< " + rounded :
+      availability > 0 && rounded === percent.format(0) ? "> " + rounded : rounded;
+    result.push(el("p", rate + " non-5xx · " + totals.requests + " requests · " + totals.serverErrors + " HTTP 5xx", "request-window-rate"));
+  }
+  requestResult.replaceChildren(...result);
+}
+requestForm.addEventListener("input", clearRequestWindow);
+requestForm.addEventListener("change", clearRequestWindow);
+requestPanel.addEventListener("toggle", () => { if (!requestPanel.open) clearRequestWindow(); });
+requestForm.addEventListener("submit", async event => {
+  event.preventDefault();
+  clearRequestWindow();
+  if (requestPanel.hidden) return;
+  const filters = new URLSearchParams(new FormData(requestForm));
+  const end = filters.get("endUtc");
+  filters.delete("endUtc");
+  if (end) {
+    const instant = Date.parse(end + "Z");
+    if (!Number.isFinite(instant)) {
+      requestResult.textContent = "Enter a valid UTC minute for the window end.";
+      return;
+    }
+    filters.set("end", new Date(instant).toISOString());
+  }
+  const active = new AbortController();
+  windowRequest = active;
+  requestResult.textContent = "Checking finalized request counts…";
+  try {
+    const result = await get("request-window?" + filters, active.signal);
+    if (windowRequest === active) describeRequestWindow(result, filters);
+  } catch {
+    if (windowRequest === active)
+      requestResult.textContent = "Could not verify request availability. Check the connection and try again.";
+  }
+});
 let alertRequest;
 function showAlertCoverage(coverage) {
   const status = $("alerts-coverage");
@@ -1716,6 +1806,7 @@ async function loadPage(history, focusList = false) {
     setTraceLookupAvailable(overview.traceMatchAvailable === true && !overview.demo);
     logsPanel.hidden = overview.logExplorerAvailable !== true;
     if (logsPanel.hidden) resetLogs();
+    configureRequestWindow(overview.demo || overview.preview ? undefined : overview.requestWindowCatalog);
     $("alerts-feed").hidden = !overview.alertFeedAvailable;
     if (!overview.alertFeedAvailable) {
       alertRequest?.abort();
@@ -1762,6 +1853,7 @@ async function loadPage(history, focusList = false) {
     renderReceipts(null);
     logsPanel.hidden = true;
     resetLogs();
+    configureRequestWindow(undefined);
     renderDeploymentRegistry(null);
     alertRequest?.abort();
     $("alerts-feed").hidden = true;

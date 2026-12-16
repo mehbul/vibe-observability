@@ -5,7 +5,7 @@ import os
 from pathlib import Path
 import secrets
 import tempfile
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import uuid
 
 from playwright.sync_api import expect, sync_playwright
@@ -17,6 +17,51 @@ PREFIX = "/env/staging"
 INBOX = "/api/v1/incidents"
 DELIVERY = "/api/v1/alerts/delivery"
 TRACE_MATCH = "/api/v1/imported-cases/trace-match"
+
+
+REQUEST_WINDOW = "/api/v1/request-window"
+
+
+def window_query():
+    end = datetime.now(timezone.utc).replace(second=0, microsecond=0) - timedelta(minutes=1)
+    return dict(service="checkout-api", route="/checkout", method="POST", release="v2.9.0", minutes="5",
+                end=end.isoformat(timespec="milliseconds").replace("+00:00", "Z"))
+
+
+def check_request_window(api, auth, read, write, stage_reader):
+    query = window_query()
+    assert api.get(REQUEST_WINDOW, params=query).status == 401
+    assert api.get(REQUEST_WINDOW, params=query, headers=auth(write)).status == 401
+    assert api.post(REQUEST_WINDOW, params=query, headers=auth(read)).status == 405
+    assert api.get(REQUEST_WINDOW, params={**query, "minutes": "61"}, headers=auth(read)).status == 400
+
+    def get(path=REQUEST_WINDOW, token=read, **overrides):
+        response = api.get(path, params={**query, **overrides}, headers=auth(token))
+        assert response.ok, response.text()
+        return response.json()
+
+    assert get()["state"] == "missing"
+    end = datetime.fromisoformat(query["end"])
+    for method, size in [("POST", 5), ("GET", 5), ("PUT", 1)]:
+        for i in range(1, size + 1):
+            row = {key: query[key] for key in ("service", "route", "release")}
+            row.update(method=method, minuteStart=(end - timedelta(minutes=i)).isoformat(
+                timespec="milliseconds").replace("+00:00", "Z"),
+                coverage="partial" if method == "PUT" else "complete",
+                totalRequests=20 if method != "GET" else 0, serverErrors=i if method != "GET" else 0)
+            response = api.post("/api/v1/release-traffic", data=row, headers=auth(write))
+            assert response.status == 201, response.text()
+    actual = get()
+    assert actual["state"] == "measured" and actual["availability"] == 0.85
+    assert actual["coverage"] == {"complete": 5, "partial": 0, "missing": 0}
+    idle = get(method="GET")
+    assert idle["state"] == "measured_zero" and idle["totals"]["requests"] == 0 and idle["availability"] is None
+    partial = get(method="PUT")
+    assert partial["state"] == "incomplete" and partial["coverage"] == {"complete": 0, "partial": 1, "missing": 4}
+    assert partial["totals"] is None and partial["availability"] is None
+    assert get(PREFIX + REQUEST_WINDOW, stage_reader)["state"] == "missing"
+    assert api.get(PREFIX + REQUEST_WINDOW, params=query, headers=auth(read)).status == 401
+    return query
 
 
 def main():
@@ -58,6 +103,7 @@ def main():
                 api = p.request.new_context(base_url=url)
                 assert api.get(INBOX, headers=auth(read)).status == 200
                 assert api.get(PREFIX + INBOX, headers=auth(sr)).status == 503
+                assert api.get(PREFIX + REQUEST_WINDOW, params=window_query(), headers=auth(sr)).status == 503
                 assert api.post(PREFIX + TRACE_MATCH, data={"traceId": "a" * 32},
                                 headers={**auth(sr), "X-Vibe-Trace-Match": "1"}).status == 503
                 assert api.get(PREFIX + DELIVERY, headers=auth(sf)).status == 503
@@ -67,6 +113,7 @@ def main():
             mark("STAGING_DB", "staging")
             with local_worker(tmp, command, config, env, credentials, read, write) as url:
                 api = p.request.new_context(base_url=url)
+                measured_query = check_request_window(api, auth, read, write, sr)
                 event = {"eventId":str(uuid.uuid4()), "traceId":uuid.uuid4().hex,
                          "occurredAt":datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00","Z"),
                          "kind":"timeout", "service":"checkout-api", "method":"POST", "route":"/checkout",
@@ -167,6 +214,40 @@ def main():
                 expect(panel.locator("li")).to_have_count(1)
                 expect(panel).to_contain_text("End of this search window.")
                 assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+                def select_window(target, method):
+                    section = target.locator("#request-availability")
+                    section.locator("summary").press("Enter")
+                    for key in ("service", "route", "method", "release"):
+                        section.locator('[name="' + key + '"]').select_option(method if key == "method" else measured_query[key])
+                    section.locator('[name="endUtc"]').fill(measured_query["end"][:16])
+                    return section
+
+                stage_availability = select_window(page, "POST")
+                with page.expect_request("**/env/staging/api/v1/request-window?*"):
+                    stage_availability.get_by_role("button", name="Check availability").press("Enter")
+                expect(stage_availability.get_by_role("status")).to_contain_text("No data reported")
+                assert stage_availability.locator(".request-window-rate").count() == 0
+
+                prod_page = browser.new_page(viewport={"width": 320, "height": 720}, locale="en-US",
+                                             http_credentials={"username": "viewer", "password": read})
+                prod_page.goto(url)
+                expect(prod_page.locator("#mode")).to_have_text("Production workspace")
+                availability = select_window(prod_page, "POST")
+                button = availability.get_by_role("button", name="Check availability")
+                status = availability.locator("#request-window-result")
+                button.press("Enter")
+                expect(status).to_contain_text("85% non-5xx")
+                expect(status).to_contain_text("5 complete · 0 partial · 0 missing")
+                audit(prod_page, "320px private request availability")
+                assert prod_page.evaluate("document.documentElement.scrollWidth === innerWidth")
+                for method, expected in [("GET", "Measured idle"), ("PUT", "Incomplete coverage"), ("DELETE", "No data reported")]:
+                    availability.locator('[name="method"]').select_option(method)
+                    expect(status).to_be_empty()
+                    button.press("Enter")
+                    expect(status).to_contain_text(expected)
+                    assert availability.locator(".request-window-rate").count() == 0
+                prod_page.set_viewport_size({"width": 1440, "height": 900})
+                audit(prod_page, "1440px private request availability")
                 browser.close()
                 api.dispose()
         print("Local Workers + D1: separate credentials, databases, scope guards, and 320px workspace verified.")

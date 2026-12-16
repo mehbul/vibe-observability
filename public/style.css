@@ -1053,6 +1053,14 @@ footer {
 .alerts-feed small { display: block; overflow-wrap: anywhere; }
 #log-search { display: grid; gap: .3rem; margin-block: .6rem; }
 #log-search :is(input, select) { width: 100%; min-width: 0; }
+#request-window-form { display: grid; gap: .55rem; margin-block: .65rem; }
+#request-window-form label { display: grid; gap: .2rem; min-width: 0; }
+#request-window-form :is(select, input) { width: 100%; min-width: 0; }
+#request-window-form button { justify-self: start; }
+.request-window-result { margin-top: .75rem; padding: .65rem; border: 1px solid var(--line); border-radius: .5rem; overflow-wrap: anywhere; }
+.request-window-result:empty { margin: 0; padding: 0; border: 0; }
+.request-window-result p { margin: .35rem 0 0; }
+.request-window-rate { font-weight: 650; }
 #log-results { overflow-wrap: anywhere; padding-inline-start: 1.25rem; }
 #log-results li { margin-block: .4rem; }
 .alert-coverage { margin-block: .5rem; padding: .5rem .65rem; background: #f6f3ec; color: #463a26; border-inline-start: .2rem solid #80632c; overflow-wrap: anywhere; }
