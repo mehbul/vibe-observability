@@ -98,6 +98,8 @@ const staticFiles = new Set([
   "/import-sentry",
   "/sentry-import.css",
   "/sentry-case.js",
+  "/saved-sentry-case.js",
+  "/imported-fix-proof.js",
   "/sentry-import-ui.js",
 ]);
 const json = (data, status = 200, extra = {}) =>

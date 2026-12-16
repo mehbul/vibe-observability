@@ -32,37 +32,40 @@
           <h2 id="file-title">Choose an event</h2>
           <p class="import-copy">In Sentry, open a specific event and save its raw JSON. Select that file here. Vibe does not upload it or add it to your inbox.</p>
           <form id="import-form" autocomplete="off">
-            <label for="event-file">Sentry event JSON</label>
-            <input id="event-file" type="file" accept=".json,application/json" aria-describedby="file-help" />
-            <p id="file-help" class="import-help">One error event, up to 512 KiB. Not an issue summary.</p>
-            <details class="import-options">
-              <summary>Optional: include reviewed code evidence</summary>
-              <label for="source-paths">Approved repository paths, one per line</label>
-              <textarea id="source-paths" rows="3" maxlength="3856" placeholder="src/checkout.js" spellcheck="false" aria-describedby="source-help"></textarea>
-              <p id="source-help" class="import-help">Leave blank to keep all filenames out of the case.</p>
-              <label for="filename-prefix">Exact filename prefix to remove</label>
-              <input id="filename-prefix" type="text" maxlength="512" placeholder="app:///" spellcheck="false" />
-              <label for="reviewed-revision">Reviewed Git SHA</label>
-              <input id="reviewed-revision" type="text" maxlength="40" spellcheck="false" aria-describedby="release-help" />
-              <p id="release-help" class="import-help">Optional. Use the full lowercase SHA to compare the event's release label.</p>
-            </details>
-            <div class="import-actions">
-              <button class="import-primary" type="submit">Build case</button>
-              <button type="button" id="load-example">Try an example</button>
-              <button type="reset">Clear</button>
-            </div>
+            <fieldset id="import-controls" disabled>
+              <label for="event-file">Sentry event JSON</label>
+              <input id="event-file" type="file" accept=".json,application/json" aria-describedby="file-help" />
+              <p id="file-help" class="import-help">One error event, up to 512 KiB. Not an issue summary.</p>
+              <details class="import-options">
+                <summary>Optional: include reviewed code evidence</summary>
+                <label for="source-paths">Approved repository paths, one per line</label>
+                <textarea id="source-paths" rows="3" maxlength="3856" placeholder="src/checkout.js" spellcheck="false" aria-describedby="source-help"></textarea>
+                <p id="source-help" class="import-help">Leave blank to keep all filenames out of the case.</p>
+                <label for="filename-prefix">Exact filename prefix to remove</label>
+                <input id="filename-prefix" type="text" maxlength="512" placeholder="app:///" spellcheck="false" />
+                <label for="reviewed-revision">Reviewed Git SHA</label>
+                <input id="reviewed-revision" type="text" maxlength="40" spellcheck="false" aria-describedby="release-help" />
+                <p id="release-help" class="import-help">Optional. Use the full lowercase SHA to compare the event's release label.</p>
+              </details>
+              <div class="import-actions">
+                <button class="import-primary" type="submit">Build case</button>
+                <button type="button" id="load-example">Try an example</button>
+                <button type="reset">Clear</button>
+              </div>
+            </fieldset>
           </form>
         </section>
         <section class="import-card import-review" aria-labelledby="review-title">
           <p class="import-step">02 · Review and share</p>
           <h2 id="review-title" tabindex="-1">Agent case</h2>
-          <p id="import-status" class="import-status" role="status">No case yet. Select a file or try the example.</p>
+          <p id="import-status" class="import-status" role="status">Loading the local importer…</p>
+          <noscript><p>JavaScript is required to build a case on this device.</p></noscript>
           <div id="case-output" hidden>
             <dl class="import-evidence">
               <div><dt>S1 · Exception</dt><dd id="case-exception"></dd></div>
               <div><dt>S2 · Source</dt><dd id="case-source"></dd></div>
               <div><dt>S3 · Release</dt><dd id="case-release"></dd></div>
-              <div><dt>Fix verification</dt><dd>Unverified. No test was run.</dd></div>
+              <div><dt>Fix verification</dt><dd id="import-fix-result">Unverified. No test was run.</dd></div>
             </dl>
             <p class="import-help">Only share this case with an agent authorized to see the reviewed details.</p>
             <details class="import-options" id="handoff-details">
@@ -73,10 +76,36 @@
             <div class="import-actions">
               <button class="import-primary" id="copy-handoff" type="button">Copy agent handoff</button>
               <button id="save-case" type="button">Download case JSON</button>
+              <button id="keep-case" type="button" hidden>Save redacted case here</button>
+              <button id="export-saved" type="button" hidden>Export saved case for MCP</button>
             </div>
+            <details class="import-options" id="import-fix" hidden>
+              <summary>Verify a local fix</summary>
+              <p class="import-help">Choose a reviewed Vibe local test and the two full Git revisions. Vibe does not infer either revision from Sentry.</p>
+              <label for="import-fix-spec">Reviewed Vibe local test JSON</label>
+              <input id="import-fix-spec" type="file" accept=".json,application/json" />
+              <label for="import-fix-bad">Known-bad Git SHA</label>
+              <input id="import-fix-bad" type="text" maxlength="40" autocomplete="off" spellcheck="false" />
+              <label for="import-fix-candidate">Candidate Git SHA</label>
+              <input id="import-fix-candidate" type="text" maxlength="40" autocomplete="off" spellcheck="false" />
+              <div class="import-actions"><button id="import-fix-request" type="button">Download verification request</button></div>
+              <code>node scripts/prove-imported-fix.js REQUEST BAD_PORT CANDIDATE_PORT BAD_DIR CANDIDATE_DIR</code>
+              <label for="import-fix-report">Result JSON from the local verifier</label>
+              <input id="import-fix-report" type="file" accept=".json,application/json" disabled />
+              <p id="import-fix-status" class="import-help" role="status">No result attached.</p>
+            </details>
           </div>
         </section>
       </div>
+      <section class="import-card saved-cases" id="saved-cases" aria-labelledby="saved-title" hidden>
+        <p class="import-step">03 · Pick up later</p>
+        <h2 id="saved-title">Saved on this device</h2>
+        <p class="import-help">Only the redacted case is saved, in this browser profile. Other people using this profile can open it. Use a private browser profile for sensitive cases.</p>
+        <p id="saved-status" class="import-help" role="status">No saved cases.</p>
+        <label for="saved-filter">Filter by exception or case ID</label>
+        <input id="saved-filter" type="search" maxlength="80" />
+        <ul id="saved-list"></ul>
+      </section>
     </main>
   </body>
 </html>

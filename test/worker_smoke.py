@@ -53,7 +53,7 @@ def main():
             with sync_playwright() as p:
                 api = p.request.new_context(base_url=url)
                 for protected in ("/", "/index.html", "/app.js", "/style.css", "/investigation.js",
-                                  "/import-sentry", "/sentry-case.js", "/sentry-import.css", "/sentry-import-ui.js",
+                                  "/import-sentry", "/sentry-case.js", "/saved-sentry-case.js", "/imported-fix-proof.js", "/sentry-import.css", "/sentry-import-ui.js",
                                   "/api/v1/incidents", "/api/v1/incidents/" + ("a" * 24),
                                   "/api/v1/incidents/" + ("a" * 24) + "/bundle"):
                     assert api.get(protected, max_redirects=0).status == 401, protected

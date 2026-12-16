@@ -11,6 +11,8 @@
 }
 .import-review { background: #f8faff; }
 .import-card h2 { margin: 4px 0 7px; font-size: 23px; letter-spacing: -.025em; }
+#import-controls { min-inline-size: 0; margin: 0; padding: 0; border: 0; }
+#import-controls:disabled button { opacity: .55; }
 .import-copy, .import-help { color: var(--quiet); }
 .import-help { margin-top: 6px; font-size: 13px; }
 .import-card label { display: block; font-weight: 650; margin-top: 14px; margin-bottom: 5px; }
@@ -40,3 +42,11 @@
   .import-back { font-size: 12px; margin-left: 12px; }
   .import-hero p:last-child { font-size: 14px; }
 }
+
+.saved-cases { margin-top: 18px; max-width: 700px; }
+.saved-cases ul { padding: 0; list-style: none; }
+.saved-cases li { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.saved-cases li span { margin-inline-end: auto; overflow-wrap: anywhere; }
+.saved-cases button { min-height: 42px; }
+
+#import-fix code { overflow-wrap: anywhere; }
