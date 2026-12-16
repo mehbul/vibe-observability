@@ -22,12 +22,14 @@ run explicitly measures one idle minute and still computes the rate (80/400).
 The same finalized payloads can be retried
 without consuming quota again. The exercise also admits a deployment, a
 sampled failure and a coded log within a combined daily limit of 13 rows.
-It never uses an existing database, real traffic, or a hosted service.
+It represents one observed 503 with a synthetic OTLP span and a span-linked log.
+It never uses an existing database, customer traffic, or a hosted service.
 
 For the same contract on local Workers and D1, run
 `python3 test/worker_release_rate.py` with the repo's Wrangler and Playwright
 installed. It checks one in-app rate alert for the complete and measured-idle cases,
-and no rate alert for partial or missing coverage.
+and no rate alert for partial or missing coverage. The complete case also
+[rehearses the same incident through MCP and local restore](localhost-release-rehearsal.md).
 
 For an actual integration, retain only the selected scopes' five most recent
 finalized pre-deploy minutes and submit them with the five finalized post-deploy

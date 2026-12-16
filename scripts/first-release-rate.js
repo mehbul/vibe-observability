@@ -5,7 +5,8 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { capture, captureDeployment, captureLog, send, sendReleaseTraffic } from "../src/sdk.js";
+import { captureDeployment, send, sendReleaseTraffic } from "../src/sdk.js";
+import { example as otlpExample } from "./otel-sample.js";
 import { reconcileReleaseTraffic } from "../src/reconcile-release-traffic.js";
 import { startFixtureWorkspace } from "./fixture-workspace.js";
 
@@ -27,7 +28,7 @@ async function listen(handler, servers) {
 async function measure(activation, mode) {
   const servers = [];
   try {
-    let remaining, next, observations, onlyFirst;
+    let remaining, next, observations, onlyFirst, sampleMinute, sample;
     const roster = ["replica-a", "replica-b"];
     const replicas = await Promise.all([0, 1].map((i) => listen((_, res) => {
       res.writeHead(remaining[i]-- > 0 ? 503 : 200);
@@ -38,6 +39,7 @@ async function measure(activation, mode) {
         res.writeHead(404).end();
         return;
       }
+      const started = performance.now();
       const index = onlyFirst ? 0 : next++ % replicas.length;
       const counted = observations[index];
       let status;
@@ -53,6 +55,8 @@ async function measure(activation, mode) {
       res.on("finish", () => {
         counted.totalRequests++;
         if (status >= 500 && status < 600) counted.serverErrors++;
+        if (sampleMinute && status === 503 && !sample)
+          sample = { status, duration: Math.max(1, Math.round(performance.now() - started)) };
       });
       res.writeHead(status).end();
     }, servers);
@@ -60,6 +64,7 @@ async function measure(activation, mode) {
     for (let i = -5; i < 5; ++i) {
       const control = i === 2 ? mode : "complete";
       onlyFirst = control === "gap";
+      sampleMinute = i === 4;
       const count = onlyFirst ? 50 : ["missing", "zero"].includes(control) ? 0 : 100;
       next = 0;
       remaining = i < 0 ? [1, 2] : [10, 10];
@@ -83,7 +88,8 @@ async function measure(activation, mode) {
         retained.push(Object.freeze(result.bucket));
       }
     }
-    return retained;
+    assert.ok(sample);
+    return { retained, sample };
   } finally {
     await Promise.all(servers.map(server => new Promise(done => server.close(done))));
   }
@@ -96,32 +102,53 @@ export async function verifyReleaseRate({ url, read, write }, { mode = "complete
   assert.equal(endpoint.protocol, "http:");
   assert.equal(endpoint.hostname, "127.0.0.1", "Use a disposable loopback workspace.");
   const activation = Math.floor(Date.now() / minute) * minute - 8 * minute;
-  const buckets = await measure(activation, mode);
+  const { retained: buckets, sample } = await measure(activation, mode);
   await send(url, write, captureDeployment({
     service: scope.service, release: newer, previousRelease: older, occurredAt: iso(activation),
   }));
-  const event = {
-    ...capture({ ...scope, kind: "capacity", release: newer, status: 503, durationMs: 25 }),
-    occurredAt: iso(activation + 4 * minute),
-  };
-  const { incident } = await send(url, write, event);
+  // Put one measured 503 back into the synthetic completion minute. The
+  // OTLP envelope and structured log are fixture data, not an SDK benchmark.
+  const completed = activation + 4 * minute + 1000;
+  const otlp = otlpExample(completed + 1000);
+  const request = otlp.traces.resourceSpans[0].scopeSpans[0];
+  const failed = request.spans[1];
+  request.spans = [failed];
+  failed.startTimeUnixNano = (BigInt(completed - sample.duration) * 1_000_000n).toString();
+  failed.attributes.find(a => a.key === "http.response.status_code").value.intValue = String(sample.status);
+  otlp.logs.resourceLogs[0].scopeLogs[0].logRecords[0].timeUnixNano = failed.startTimeUnixNano;
+  for (const channel of ["traces", "logs"]) {
+    const response = await fetch(new URL("/v1/" + channel, endpoint), {
+      method: "POST", redirect: "error", signal: AbortSignal.timeout(5000),
+      headers: { "Authorization": "Bearer " + write, "Content-Type": "application/json" },
+      body: JSON.stringify(otlp[channel]),
+    });
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), {});
+  }
   for (const item of buckets)
     assert.equal((await sendReleaseTraffic(url, write, item)).duplicate, false);
   for (const item of buckets)
     assert.equal((await sendReleaseTraffic(url, write, item)).duplicate, true);
-  // One deployment + one sampled failure + ten fresh minutes still leave
-  // headroom for a real log with the test's 13-row daily budget.
-  assert.equal((await send(url, write, captureLog({
-    service: scope.service, release: newer, traceId: event.traceId, stage: "upstream",
-    severity: "warn", code: "retry_scheduled", occurredAt: event.occurredAt,
-  }))).duplicate, false);
+  const index = await fetch(new URL("/api/v1/incidents", endpoint), {
+    headers: { authorization: "Bearer " + read }, redirect: "error",
+    signal: AbortSignal.timeout(5000),
+  });
+  assert.equal(index.status, 200);
+  const { incidents } = await index.json();
+  assert.equal(incidents.length, 1);
+  const incident = incidents[0].id;
   const response = await fetch(new URL("./api/v1/incidents/" + incident, endpoint), {
     headers: { authorization: "Bearer " + read }, redirect: "error",
     signal: AbortSignal.timeout(5000),
   });
   assert.equal(response.status, 200);
   const detail = await response.json();
-  assert.ok(detail.context.some(row => row.type === "log"));
+  assert.equal(detail.events[0].status, sample.status);
+  assert.deepEqual(detail.waterfall.spans.map(row => row.ref), ["W1"]);
+  assert.deepEqual(detail.waterfall.logs.map(row => row.span), ["W1"]);
+  assert.ok(detail.context.some(row => row.ref === "L1" && row.code === "deadline_exceeded"));
+  assert.ok(detail.context.some(row => row.ref === "D1" && row.release === newer));
+  assert(!JSON.stringify(detail).includes(otlp.traceId));
   const { before, after, state } = detail.releaseTraffic;
   assert.deepEqual([before.requests, before.serverErrors, before.errorRate], [500, 15, 0.03]);
   assert.deepEqual([after.requests, after.serverErrors, after.errorRate],
@@ -129,7 +156,7 @@ export async function verifyReleaseRate({ url, read, write }, { mode = "complete
   assert.equal(state, incomplete ? "insufficient" : "compared");
   assert.equal(after.partialMinutes, Number(mode === "gap"));
   assert.equal(after.missingMinutes, Number(mode === "missing"));
-  return { state, before, after, trafficRows: buckets.length, retryRows: 0 };
+  return { incident, state, before, after, trafficRows: buckets.length, retryRows: 0 };
 }
 
 async function main() {
