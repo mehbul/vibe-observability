@@ -106,13 +106,13 @@ try {
       miss: miss.rows,
     }),
   );
-  const feed = alertFeedPlan(options, now, "hourly");
+  const feed = alertFeedPlan(options, now, "quarter_hour");
   const feedRows = await db.batch(feed.statements.map(([sql, args]) => db.prepare(sql).bind(...args)));
   const { coverage } = feed.result(feedRows.map(row => row.results));
-  assert.equal(coverage.state, "over_nominal_capacity");
-  assert.equal(coverage.activeGroupLowerBound, 145);
-  assert.equal(coverage.countCapped, true);
-  assert(rowsRead(feedRows.slice(1)) <= 150);
+  assert.equal(coverage.state, "multiple_scans_needed");
+  assert.equal(coverage.activeGroupLowerBound, 256);
+  assert.equal(coverage.countCapped, false);
+  assert(rowsRead(feedRows.slice(1)) <= 260);
   assert(feedRows.every(row => row.meta.rows_written === 0));
   console.log(JSON.stringify({ alertCoverageRows: rowsRead(feedRows.slice(1)) }));
   const trace = await db.prepare("SELECT trace,incident FROM events ORDER BY occurred DESC,id LIMIT 1").first();

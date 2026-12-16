@@ -262,7 +262,7 @@ export default {
         options, now: Date.now(), secret: env.VIBE_READ_TOKEN, scope: environment,
         run: plan => run(env.DB, plan),
       }));
-      if (path === "/api/v1/alerts") return json(await run(env.DB, alertFeedPlan(options, Date.now(), "hourly")));
+      if (path === "/api/v1/alerts") return json(await run(env.DB, alertFeedPlan(options, Date.now(), "quarter_hour")));
       if (staticFiles.has(path)) {
         // Static assets never need the authorization header.
         const asset = await env.ASSETS.fetch(new Request(url.origin + path));
@@ -336,14 +336,21 @@ export default {
       );
     }
   },
-  async scheduled(_controller, env) {
+  async scheduled(controller, env) {
+    // Keep full retention maintenance hourly; the three extra invocations
+    // only continue alert scanning. Match the checked-in Wrangler expressions.
+    const prune = controller.cron === "17 * * * *";
+    if (!prune && controller.cron !== "2,32,47 * * * *") return;
     const stage = workerScopes(env);
     const scopes = stage ? [[env.DB, "production"], [stage.DB, "staging"]] : [[env.DB, null]];
     await Promise.all(scopes.map(async ([db, environment]) => {
       await verifyDbScope(db, environment);
-      const statements = pruneStatements(bounds, Date.now(), 500);
-      await db.batch(statements.map(([sql, args]) => db.prepare(sql).bind(...args)));
-      await refreshRegressionAlerts((plan) => run(db, plan), bounds, Date.now());
+      const now = Date.now();
+      if (prune) {
+        const statements = pruneStatements(bounds, now, 500);
+        await db.batch(statements.map(([sql, args]) => db.prepare(sql).bind(...args)));
+      }
+      await refreshRegressionAlerts((plan) => run(db, plan), bounds, now);
     }));
   },
 };

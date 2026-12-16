@@ -123,20 +123,20 @@ test("bounded scanner rotates across a small static catalog without claiming ful
   } finally { store.db.close(); }
 });
 
-// Mirror the checked-in hourly Worker schedule with a frozen clock. This
+// Reproduce the old hourly Worker schedule with a frozen clock. This
 // exercises the shared query plan, not a live Cloudflare scheduled trigger.
-test("hourly pressure is visible before an eligible recurrence ages out of scan range", async () => {
+test("quarter-hour continuation reaches 145 groups, but 577 still overloads nominal capacity", async () => {
   const T = Date.parse("2026-12-14T10:17:00Z");
-  const labels = Array.from({length: 12}, (_, i) => i);
+  const labels = Array.from({length: 24}, (_, i) => i);
   const expanded = {
     ...catalog, services: [...catalog.services, ...labels.map(i => "service-" + i)],
     routes: [...catalog.routes, ...labels.map(i => "/route-" + i)],
   };
-  for (const groups of [144, 145]) {
+  for (const [groups, period] of [[144, 60], [145, 60], [145, 15], [577, 15]]) {
     let now = T - 6 * minute;
     const store = new Store(":memory:", {catalog: expanded, clock: () => now,
       days: 7, daily: 1000, capacity: 5000});
-    const hourly = () => store.execute(alertFeedPlan(store, now, "hourly"));
+    const pressureFeed = () => store.execute(alertFeedPlan(store, now, period === 60 ? "hourly" : "quarter_hour"));
     try {
       const {incident} = store.ingest(failure(now, before));
       now = T - 3 * minute;
@@ -148,37 +148,38 @@ test("hourly pressure is visible before an eligible recurrence ages out of scan 
       now = T;
       assert.ok(store.detail(incident).lifecycle.recurrence);
       for (let i = 0; i < groups - 1; i++) {
-        store.ingest(failure(now, before, {service: "service-" + Math.floor(i/12), route: "/route-" + i%12}));
+        store.ingest(failure(now, before, {service: "service-" + Math.floor(i/24), route: "/route-" + i%24}));
       }
       const changes = () => store.db.prepare("SELECT total_changes() AS n").get().n;
       const prior = changes();
-      const pressure = hourly().coverage;
+      const pressure = pressureFeed().coverage;
+      const cap = (1440 / period) * 6;
       assert.deepEqual(pressure, {
-        state: groups === 145 ? "over_nominal_capacity" : "multiple_scans_needed",
-        assurance: "best_effort", windowMs: day, nominalPassesPerDay: 24,
-        activeGroupLowerBound: groups, countCapped: groups === 145,
-        minimumPasses: groups === 145 ? 25 : 24,
+        state: groups > cap ? "over_nominal_capacity" : "multiple_scans_needed",
+        assurance: "best_effort", windowMs: day, nominalPassesPerDay: 1440 / period,
+        activeGroupLowerBound: groups, countCapped: groups > cap,
+        minimumPasses: Math.ceil(groups / 6),
         continuationSaved: false, hasOlderRetainedGroups: false,
       });
       assert.equal(feed(store,now).coverage.state, "multiple_scans_needed"); // Node is not hourly.
       assert.equal(changes(), prior);
       let first = null;
-      for (let tick = 0; tick <= 24; tick++) {
-        now = T + tick * 60 * minute;
+      for (let tick = 0; tick <= 1440 / period; tick++) {
+        now = T + tick * period * minute;
         await scan(store, now);
-        const {alerts, coverage} = hourly();
+        const {alerts, coverage} = pressureFeed();
         if (tick === 0) assert.equal(coverage.continuationSaved, true);
         assert.ok(alerts.length <= 1);
         if (alerts.some(a => a.incident === incident) && first === null) first = tick;
       }
-      assert.equal(first, groups === 145 ? null : 23);
+      assert.equal(first, groups > cap ? null : Math.ceil(groups / 6) - 1);
       assert.ok(store.detail(incident).lifecycle.recurrence);
-      assert.equal(hourly().coverage.state, "outside_window");
-      assert.equal(hourly().coverage.hasOlderRetainedGroups, true);
+      assert.equal(pressureFeed().coverage.state, "outside_window");
+      assert.equal(pressureFeed().coverage.hasOlderRetainedGroups, true);
       now += 7 * day;
-      assert.equal(hourly().coverage.state, "unverified");
-      assert.equal(hourly().coverage.hasOlderRetainedGroups, false);
-      assert.equal(hourly().coverage.activeGroupLowerBound, 0);
+      assert.equal(pressureFeed().coverage.state, "unverified");
+      assert.equal(pressureFeed().coverage.hasOlderRetainedGroups, false);
+      assert.equal(pressureFeed().coverage.activeGroupLowerBound, 0);
     } finally { store.db.close(); }
   }
 });

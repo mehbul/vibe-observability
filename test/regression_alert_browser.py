@@ -46,7 +46,7 @@ def check():
             assert outbound["alerts"] == [] and "coverage" not in outbound
             pressure=api.get("/api/v1/alerts",headers=reader).json()["coverage"]
             assert pressure["state"]=="unverified" and pressure["assurance"]=="best_effort"
-            assert pressure["nominalPassesPerDay"]==24 and pressure["activeGroupLowerBound"]==0
+            assert pressure["nominalPassesPerDay"]==96 and pressure["activeGroupLowerBound"]==0
             received=[]
             class Receiver(BaseHTTPRequestHandler):
                 def log_message(self, *_):
