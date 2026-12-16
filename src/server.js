@@ -14,6 +14,7 @@ import { pinEvidence, validEvidenceVersion } from "./evidence-pin.js";
 import { detailPlan } from "./queries.js";
 import { approveTraceMatchRequest, matchApprovedTraceHint, traceMatchPath } from "./imported-trace-match.js";
 import { trafficPlan } from "./release-traffic.js";
+import { browseLogs } from "./log-explorer.js";
 import { refreshRegressionAlerts, alertFeedPlan } from "./regression-alerts.js";
 import { transitionPlan } from "./lifecycle.js";
 import {
@@ -305,6 +306,11 @@ function makeWorkspace(options) {
           ),
         );
       }
+      if (!demo && (route === "/api/v1/logs" || route.startsWith("/api/v1/logs?")))
+        return json(200, await browseLogs(new URL(route, "http://localhost").searchParams, {
+          options, now: store.clock(), secret: pinKey, scope: environment ?? "private",
+          run: plan => store.execute(plan),
+        }));
       if (route === "/api/v1/alerts" && !demo)
         return json(200, store.execute(alertFeedPlan(store, store.clock())));
       if (files.has(route)) {
@@ -317,7 +323,7 @@ function makeWorkspace(options) {
         route.startsWith("/api/v1/incidents?")
       ) {
         const params = new URL(route, "http://localhost").searchParams;
-        return json(200, { demo, ...(!demo ? { alertFeedAvailable: true, traceMatchAvailable: true } : {}), ...scopedMetadata(environment),
+        return json(200, { demo, ...(!demo ? { logExplorerAvailable: true, alertFeedAvailable: true, traceMatchAvailable: true } : {}), ...scopedMetadata(environment),
           ...(options.deploy ? {deploymentRegistry:store.execute(deployRegistryPlan(options.deploy, options.catalog))} : {}),
           ...store.overview(params, { includeIntake: !demo }) });
       }

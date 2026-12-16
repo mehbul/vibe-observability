@@ -1,5 +1,6 @@
 """Exercise environment scope checks through real loopback Wrangler + D1."""
 import json
+from browser_smoke import audit
 import os
 from pathlib import Path
 import secrets
@@ -117,6 +118,24 @@ def main():
                 assert production_match["state"] == "matched" and production_match["incidentId"] == incident
                 assert production_match["evidenceVersion"] != stage_match.json()["evidenceVersion"]
 
+                logs_path = "/api/v1/logs?severity=warn&q=retry"
+                assert api.get(PREFIX + logs_path, headers=auth(sw)).status == 401
+                assert api.get(PREFIX + logs_path, headers=auth(read)).status == 401
+                log_trace = uuid.uuid4().hex
+                for _ in range(26):
+                    log = {key:event[key] for key in ("service","release","occurredAt")}
+                    log.update(traceId=log_trace, type="log", eventId=str(uuid.uuid4()), stage="upstream", severity="warn", code="retry_scheduled")
+                    assert api.post(PREFIX+"/api/v1/signals", data=log, headers=auth(sw)).status == 201
+                assert api.get(logs_path, headers=auth(read)).json()["logs"] == []
+                first_logs = api.get(PREFIX + logs_path, headers=auth(sr))
+                assert first_logs.status == 200, first_logs.text()
+                first = first_logs.json()
+                assert len(first["logs"]) == 25
+                assert log_trace not in first_logs.text() and log["eventId"] not in first_logs.text()
+                second_url = logs_path + "&cursor=" + first["nextCursor"]
+                assert api.get(second_url, headers=auth(read)).status == 400
+                assert len(api.get(PREFIX + second_url, headers=auth(sr)).json()["logs"]) == 1
+
                 browser = p.chromium.launch(executable_path=os.environ.get("CHROME_BIN"))
                 page = browser.new_page(viewport={"width": 320, "height": 720},
                                         http_credentials={"username":"viewer", "password":sr})
@@ -136,6 +155,17 @@ def main():
                     page.get_by_role("button", name="Open matched evidence").click()
                 assert scoped_open.value.headers["vibe-evidence-version"] == stage_match.json()["evidenceVersion"]
                 expect(page.get_by_text("Exact trace match · pinned Vibe evidence")).to_be_visible()
+                panel = page.locator("#logs-explorer")
+                panel.locator("summary").press("Enter")
+                panel.get_by_label("Severity").select_option("warn")
+                panel.get_by_label("Match service, release, stage or code").fill("retry")
+                with page.expect_request("**/env/staging/api/v1/logs?*"):
+                    panel.get_by_role("button",name="Search logs").click()
+                expect(panel.locator("li")).to_have_count(25)
+                audit(page, "320px scoped Logs Explorer")
+                panel.get_by_role("button",name="Continue log search").click()
+                expect(panel.locator("li")).to_have_count(1)
+                expect(panel).to_contain_text("End of this search window.")
                 assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
                 browser.close()
                 api.dispose()

@@ -1504,6 +1504,51 @@ const alertCoverageNotes = new Map([
   ["unverified", ["Scan coverage unverified", "This feed cannot confirm when scans ran or which incidents were examined."]],
 ]);
 const alertCoverageUnknown = ["Scan coverage unavailable", "The feed did not report a recognized coverage state. Alert history does not establish current health."];
+let logRequest, logPage, logFilters;
+const logsPanel = $("logs-explorer"), logForm = $("log-search"), logNext = $("log-next");
+function resetLogs() {
+  logRequest?.abort();
+  logPage = logFilters = undefined;
+  logNext.hidden = true;
+  $("log-results").replaceChildren();
+  $("log-status").textContent = "";
+}
+async function loadLogs(filters, cursor) {
+  logRequest?.abort();
+  const request = new AbortController();
+  logRequest = request;
+  const status = $("log-status"), results = $("log-results");
+  if (!cursor) results.replaceChildren();
+  status.textContent = "Checking retained logs…";
+  if (cursor && document.activeElement === logNext) status.focus();
+  logNext.hidden = true;
+  const params = new URLSearchParams(filters);
+  if (cursor) params.set("cursor", cursor);
+  try {
+    const page = await get("logs?" + params, request.signal);
+    if (request !== logRequest || request.signal.aborted) return;
+    if (!Array.isArray(page?.logs)) throw new Error();
+    const items = page.logs.map(row => el("li", utc(row.occurred) + " · " +
+      [row.severity, row.service, row.release, row.stage, row.code].join(" · ")));
+    results.replaceChildren(...items);
+    logPage = page.nextCursor;
+    logNext.hidden = !logPage;
+    status.textContent = (items.length ? items.length + " matching logs." : "No matches in this page.") +
+      (logPage ? " More retained records are available to check." : " End of this search window.");
+  } catch {
+    if (request === logRequest && !request.signal.aborted) {
+      results.replaceChildren();
+      status.textContent = "Log search unavailable or page expired. Check the filters and start a new search.";
+    }
+  }
+}
+logForm.addEventListener("submit", event => {
+  event.preventDefault();
+  logFilters = new URLSearchParams(new FormData(logForm));
+  void loadLogs(logFilters);
+});
+logNext.addEventListener("click", () => { if (logPage && logFilters) void loadLogs(logFilters, logPage); });
+logsPanel.addEventListener("toggle", () => { if (!logsPanel.open) resetLogs(); });
 let alertRequest;
 function showAlertCoverage(coverage) {
   const status = $("alerts-coverage");
@@ -1669,6 +1714,8 @@ async function loadPage(history, focusList = false) {
     if (current !== listRequest) return;
     overview = data;
     setTraceLookupAvailable(overview.traceMatchAvailable === true && !overview.demo);
+    logsPanel.hidden = overview.logExplorerAvailable !== true;
+    if (logsPanel.hidden) resetLogs();
     $("alerts-feed").hidden = !overview.alertFeedAvailable;
     if (!overview.alertFeedAvailable) {
       alertRequest?.abort();
@@ -1713,6 +1760,8 @@ async function loadPage(history, focusList = false) {
     renderEnvironments({});
     renderIntake(null);
     renderReceipts(null);
+    logsPanel.hidden = true;
+    resetLogs();
     renderDeploymentRegistry(null);
     alertRequest?.abort();
     $("alerts-feed").hidden = true;

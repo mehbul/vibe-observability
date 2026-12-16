@@ -7,6 +7,7 @@ import { pinEvidence, validEvidenceVersion } from "../src/evidence-pin.js";
 import { approveTraceMatchRequest, matchApprovedTraceHint, traceMatchPath } from "../src/imported-trace-match.js";
 import { trafficPlan } from "../src/release-traffic.js";
 import { signalPlan } from "../src/signals.js";
+import { browseLogs } from "../src/log-explorer.js";
 import { refreshRegressionAlerts, alertFeedPlan } from "../src/regression-alerts.js";
 import { transitionPlan } from "../src/lifecycle.js";
 import {
@@ -155,7 +156,7 @@ export default {
       if (!scope) throw new InputError("Resource unavailable.", 404);
       const { path, environment } = scope;
       otlp = isOtlp(path);
-      if (url.search && path !== "/api/v1/incidents")
+      if (url.search && !["/api/v1/incidents", "/api/v1/logs"].includes(path))
         throw new InputError("Resource unavailable.", 404);
       if (environment === "staging") env = stage;
       const deploy = deployConfig(env, catalog);
@@ -257,6 +258,10 @@ export default {
           pinKey: env.VIBE_READ_TOKEN,
         }));
       }
+      if (path === "/api/v1/logs") return json(await browseLogs(url.searchParams, {
+        options, now: Date.now(), secret: env.VIBE_READ_TOKEN, scope: environment,
+        run: plan => run(env.DB, plan),
+      }));
       if (path === "/api/v1/alerts") return json(await run(env.DB, alertFeedPlan(options, Date.now(), "hourly")));
       if (staticFiles.has(path)) {
         // Static assets never need the authorization header.
@@ -270,6 +275,7 @@ export default {
         return json({
           demo: false,
           ...scopedMetadata(environment),
+          logExplorerAvailable: true,
           alertFeedAvailable: true,
           traceMatchAvailable: true,
           ...(options.deploy ? {deploymentRegistry:await run(env.DB,deployRegistryPlan(options.deploy, options.catalog))} : {}),

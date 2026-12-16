@@ -87,6 +87,24 @@
               Next
             </button>
           </div>
+          <details id="logs-explorer" class="alerts-feed" hidden>
+            <summary>Logs Explorer</summary>
+            <form id="log-search">
+              <label for="log-window">Time window</label>
+              <select id="log-window" name="window"><option value="1h">Last hour</option><option value="6h">Last 6 hours</option><option value="24h">Last 24 hours</option></select>
+              <label for="log-service">Service (exact)</label>
+              <input id="log-service" name="service" maxlength="64" autocomplete="off">
+              <label for="log-severity">Severity</label>
+              <select id="log-severity" name="severity"><option value="">All severities</option><option value="info">Info</option><option value="warn">Warning</option><option value="error">Error</option></select>
+              <label for="log-literal">Match service, release, stage or code</label>
+              <input id="log-literal" name="q" maxlength="80" autocomplete="off">
+              <button type="submit">Search logs</button>
+            </form>
+            <p>Structured fields only. No raw messages or incident links.</p>
+            <div id="log-status" role="status" tabindex="-1"></div>
+            <ol id="log-results"></ol>
+            <button type="button" id="log-next" hidden>Continue log search</button>
+          </details>
           <details id="alerts-feed" class="alerts-feed" hidden>
             <summary>Regression alerts</summary>
             <div id="alerts-coverage" class="alert-coverage" role="status"></div>

@@ -24,6 +24,7 @@ export const migrations = [
   "014-ci-registry-capacity.sql",
   "015-event-trace-index.sql",
   "016-telemetry-receipts.sql",
+  "017-log-recency.sql",
 ];
 
 export class Store {
