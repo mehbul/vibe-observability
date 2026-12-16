@@ -96,3 +96,6 @@ but is not an OTLP metrics receiver or an SLO evaluator.
 The panel uses the latest deployment before the selected incident's newest failure, only if its active release matches that failure. It compares the same service, route and method: five full UTC minutes from the previous release before activation against five from the active release after it. A minute straddling activation is discarded. Duplicate/overlapping activations and a retention boundary invalidate the comparison. The view shows pending, partial or missing minutes and withholds a side's totals and rate until all five minutes have complete counts. A side with measured zero traffic displays zero requests and no rate. For complete, nonempty windows, the rate is the sum of HTTP 5xx responses divided by the sum of requests, **not** an average of minute-level percentages.
 
 Incident details, the read-only agent view and the previewed agent brief include this evidence; the offline redacted fixture does not. A new accepted bucket that changes the displayed evidence changes its pin. Neither traffic collection nor the comparison runs a deployment or contacts a third party.
+
+For scheduled publishing of finalized local replica reports, see the
+[opt-in request collector](local-request-collector.md).
