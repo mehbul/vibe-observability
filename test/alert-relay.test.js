@@ -158,3 +158,80 @@ test("delivery feed is disabled by default",async t=>{
   t.after(async()=>{await ws.close();rmSync(dir,{recursive:true,force:true});});
   assert.equal((await fetch(ws.url+"/api/v1/alerts/delivery",{headers:{authorization:"Bearer "+ws.read}})).status,404);
 });
+
+test("accepted relay deliveries retry across an empty feed and process restart with the same envelope",async t=>{
+  const dir=mkdtempSync(join(tmpdir(),"vibe-relay-restart-"));
+  t.after(()=>rmSync(dir,{recursive:true,force:true}));
+  let now=Date.now(), rows=[], revoked=false;
+  const source=await listen(t,(_req,res)=>{
+    if(revoked) return res.writeHead(401).end();
+    res.writeHead(200,{"content-type":"application/json"}).end(JSON.stringify({version:1,environment:"workspace",alerts:rows}));
+  });
+  const signing=secret(), observed=[], effects=new Set();
+  let responseMode="retry";
+  const hook=await listen(t,async(req,res)=>{
+    let body="";
+    for await(const chunk of req) body+=chunk;
+    const id=req.headers["idempotency-key"];
+    const timestamp=req.headers["x-vibe-timestamp"];
+    observed.push({id,body,timestamp,signature:req.headers["x-vibe-signature"]});
+    if(responseMode==="retry") return res.writeHead(503).end();
+    effects.add(id);
+    if(responseMode==="lost") return req.socket.destroy();
+    res.writeHead(202).end();
+  });
+  const args={VIBE_ALERT_LOCAL_TEST:"1",VIBE_ALERT_WORKSPACE:source,VIBE_ALERT_WEBHOOK:hook,
+    VIBE_ALERT_FEED_TOKEN:secret(),VIBE_ALERT_SIGNING_SECRET:signing,VIBE_ALERT_RELAY_STATE:join(dir,"relay.sqlite")};
+  const sweep=async()=>{
+    const runner = 'import {relayConfig,runRelay} from "./scripts/alert-relay.js";' +
+      'try {console.log(JSON.stringify(await runRelay(relayConfig(process.env),()=>Number(process.env.TEST_NOW))));}' +
+      'catch(e){console.error(e.message);process.exitCode=1}';
+    const child=spawn(process.execPath,["--input-type=module","-e",runner],{
+      env:{...args,TEST_NOW:String(now)},stdio:["ignore","pipe","pipe"],
+    });
+    let out="",err="";
+    child.stdout.on("data",b=>out+=b);
+    child.stderr.on("data",b=>err+=b);
+    const [code]=await once(child,"close");
+    if(code) throw new Error(err.trim());
+    return JSON.parse(out);
+  };
+  assert.equal((await sweep()).attempted,0);
+  const alert={id:"c".repeat(64),incident:"a".repeat(24),kind:"recurrence",detectedAt:++now};
+  rows=[alert];
+  assert.deepEqual(await sweep(),{attempted:1,sent:0,pending:1,failed:0});
+  rows=[];
+  now+=ms-1;
+  assert.deepEqual(await sweep(),{attempted:0,sent:0,pending:1,failed:0});
+  now++;
+  revoked=true;
+  await assert.rejects(sweep(),/feed returned HTTP 401/i);
+  assert.equal(observed.length,1);
+  revoked=false;
+  responseMode="lost";
+  assert.deepEqual(await sweep(),{attempted:1,sent:0,pending:1,failed:0});
+  assert.equal(effects.size,1);
+  // A changed source row with the same ID must not rewrite the first envelope.
+  rows=[{...alert,incident:"b".repeat(24)}];
+  responseMode="ack";
+  now+=2*ms;
+  const racing=await Promise.all([sweep(),sweep()]);
+  assert.equal(racing.reduce((n,s)=>n+s.sent,0),1);
+  assert.equal(effects.size,1);
+  assert.equal(observed.length,3);
+  for(const message of observed){
+    assert.equal(message.id,alert.id);
+    assert.equal(message.body,observed[0].body);
+    assert.equal(message.signature,"sha256="+createHmac("sha256",signing).update(message.timestamp+":"+message.body).digest("hex"));
+  }
+  assert.equal(JSON.parse(observed[0].body).incident,alert.incident);
+  assert.equal((await sweep()).attempted,0);
+
+  responseMode="retry";
+  rows=[{...alert,id:"d".repeat(64),detectedAt:++now}];
+  assert.equal((await sweep()).pending,1);
+  rows=[];
+  now+=24*60*ms;
+  assert.deepEqual(await sweep(),{attempted:0,sent:0,pending:0,failed:1});
+  assert.equal((await sweep()).failed,0);
+});
