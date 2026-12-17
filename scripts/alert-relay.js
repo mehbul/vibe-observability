@@ -94,7 +94,7 @@ function stateDB(config, now) {
     throw new Error("Alert relay state must be a private, regular file.");
   const db = new DatabaseSync(config.state);
   try {
-    db.exec("PRAGMA busy_timeout=5000; BEGIN IMMEDIATE;");
+    db.exec("PRAGMA busy_timeout=5000; PRAGMA secure_delete=ON; BEGIN IMMEDIATE;");
     const appId = db.prepare("PRAGMA application_id").get().application_id;
     if (appId === 0 && !db.prepare("SELECT 1 FROM sqlite_schema LIMIT 1").get()) {
       db.exec(`
@@ -110,9 +110,18 @@ function stateDB(config, now) {
     db.prepare("INSERT OR IGNORE INTO relay VALUES(1,?,?)").run(key, now);
     const row = db.prepare("SELECT fingerprint,enabled_at FROM relay WHERE singleton=1").get();
     if (row.fingerprint !== key) throw new Error("Use separate state when changing feed or destination.");
-    db.prepare("DELETE FROM delivery WHERE detected_at<=?").run(now-deliveryWindowMs);
+    // Existing v1 rows have no payload. Only hydrate them from an authenticated
+    // feed entry with the exact same ID and detection time.
+    const columns = new Set(db.prepare("PRAGMA table_info(delivery)").all().map(row => row.name));
+    for (const column of ["environment", "incident", "kind"]) {
+      if (!columns.has(column)) db.exec("ALTER TABLE delivery ADD COLUMN " + column + " TEXT");
+    }
+    db.exec("CREATE INDEX IF NOT EXISTS delivery_pending ON delivery(outcome,due,detected_at,id)");
+    const floor = now-deliveryWindowMs;
+    const expired = db.prepare("SELECT count(*) AS count FROM delivery WHERE detected_at<=? AND outcome='pending'").get(floor).count;
+    db.prepare("DELETE FROM delivery WHERE detected_at<=?").run(floor);
     db.exec("COMMIT");
-    return {db, enabledAt:row.enabled_at};
+    return {db, enabledAt:row.enabled_at, expired};
   } catch (error) {
     db.close();
     throw error;
@@ -143,7 +152,7 @@ async function send(config, environment, alert, now) {
 }
 
 export async function runRelay(config, clock = Date.now) {
-  const {db, enabledAt} = stateDB(config, clock());
+  const {db, enabledAt, expired} = stateDB(config, clock());
   try {
     const headers = {authorization:"Bearer "+config.token, accept:"application/json"};
     if (config.accessId) Object.assign(headers, {
@@ -160,27 +169,65 @@ export async function runRelay(config, clock = Date.now) {
     let feed;
     try { feed = await bodyJSON(res); } catch { throw new Error("Invalid or unreadable alert feed response."); }
     const alerts = checkedFeed(feed,config.staged);
-    const claim = db.prepare(`INSERT INTO delivery VALUES (?,?,1,?,'pending')
-      ON CONFLICT(id) DO UPDATE SET attempts=attempts+1,due=excluded.due
-      WHERE outcome='pending' AND due<=? AND attempts<? RETURNING attempts`);
-    const finish = db.prepare("UPDATE delivery SET outcome=?,due=? WHERE id=? AND attempts=?");
-    const expire = db.prepare("UPDATE delivery SET outcome='failed' WHERE outcome='pending' AND attempts>=? AND due<=?");
-    const summary = {attempted:0,sent:0,pending:0,failed:Number(expire.run(maxAttempts,clock()).changes)};
-    for (const a of alerts) {
-      const now = clock();
-      if (a.detectedAt <= Math.max(enabledAt, now-deliveryWindowMs) || a.detectedAt > now) continue;
-      // Write a lease before I/O so overlapping runs cannot send together.
-      const row = claim.get(a.id,a.detectedAt,now+30_000,now,maxAttempts);
-      if (!row) continue;
-      summary.attempted++;
-      const result = await send(config,feed.environment,a,now);
-      const outcome = result.outcome === "pending" && row.attempts >= maxAttempts ? "failed" : result.outcome;
-      const due = outcome === "pending" ? clock()+Math.max(60_000 * 2**(row.attempts-1),result.retryMs ?? 0) : 0;
-      finish.run(outcome,due,a.id,row.attempts);
-      summary[outcome]++;
-      if (summary.attempted >= maxPerRun) break;
+    const now = clock();
+    const floor = now-deliveryWindowMs;
+    const environment = feed.environment;
+    const eligible = alerts.filter(a => a.detectedAt > Math.max(enabledAt,floor) && a.detectedAt <= now);
+    const summary = {attempted:0,sent:0,pending:0,failed:expired};
+    // An authenticated feed is required every time, so revocation still
+    // pauses delivery. A valid empty feed is not a revocation or a recovery.
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      const expire = db.prepare(`UPDATE delivery SET outcome='failed',due=0,environment=NULL,incident=NULL,kind=NULL
+        WHERE outcome='pending' AND ((attempts>=? AND due<=?) OR (environment IS NOT NULL AND environment!=?))`);
+      summary.failed += Number(expire.run(maxAttempts,now,environment).changes);
+      const hydrate = db.prepare(`UPDATE delivery SET environment=?,incident=?,kind=?
+        WHERE id=? AND detected_at=? AND outcome='pending' AND environment IS NULL`);
+      for (const a of eligible) hydrate.run(environment,a.incident,a.kind,a.id,a.detectedAt);
+      db.exec("COMMIT");
+    } catch (error) {
+      db.exec("ROLLBACK");
+      throw error;
     }
+    const ready = db.prepare(`SELECT id,incident,kind,detected_at AS detectedAt FROM delivery
+      WHERE outcome='pending' AND due<=? AND attempts<? AND detected_at>? AND detected_at<=? AND environment=?
+      ORDER BY due,detected_at,id LIMIT ?`).all(now,maxAttempts,floor,now,environment,maxPerRun);
+    const claimRetry = db.prepare(`UPDATE delivery SET attempts=attempts+1,due=?
+      WHERE id=? AND outcome='pending' AND due<=? AND attempts<? AND detected_at>? AND detected_at<=? AND environment=?
+      RETURNING attempts,incident,kind,detected_at AS detectedAt`);
+    const insert = db.prepare(`INSERT INTO delivery (id,detected_at,attempts,due,outcome,environment,incident,kind)
+      SELECT ?,?,1,?,'pending',?,?,?
+      WHERE (SELECT count(*) FROM delivery WHERE outcome='pending') < ?
+      ON CONFLICT(id) DO NOTHING RETURNING attempts,incident,kind,detected_at AS detectedAt`);
+    const finish = db.prepare(`UPDATE delivery SET outcome=?,due=?,
+      environment=CASE WHEN ?='pending' THEN environment END,
+      incident=CASE WHEN ?='pending' THEN incident END,kind=CASE WHEN ?='pending' THEN kind END
+      WHERE id=? AND attempts=? AND outcome='pending'`);
+    for (const [candidates,retry] of [[ready,true],[eligible,false]]) {
+      for (const a of candidates) {
+        if (summary.attempted >= maxPerRun) break;
+        const at = clock();
+        if (a.detectedAt <= at-deliveryWindowMs || a.detectedAt > at) continue;
+        // Persist the exact minimal envelope and a lease before I/O. The
+        // receiver's idempotency key is unchanged after ambiguous delivery.
+        const row = retry ? claimRetry.get(at+30_000,a.id,at,maxAttempts,at-deliveryWindowMs,at,environment) :
+          insert.get(a.id,a.detectedAt,at+30_000,environment,a.incident,a.kind,deliveryLimit);
+        if (!row) continue;
+        summary.attempted++;
+        const {attempts,incident,kind,detectedAt} = row;
+        const result = await send(config,environment,{id:a.id,incident,kind,detectedAt},at);
+        const outcome = result.outcome === "pending" && attempts >= maxAttempts ? "failed" : result.outcome;
+        const due = outcome === "pending" ? clock()+Math.max(60_000 * 2**(attempts-1),result.retryMs ?? 0) : 0;
+        finish.run(outcome,due,outcome,outcome,outcome,a.id,attempts);
+        if (outcome !== "pending") summary[outcome]++;
+      }
+    }
+    summary.pending = db.prepare("SELECT count(*) AS count FROM delivery WHERE outcome='pending'").get().count;
     return summary;
+  } catch (error) {
+    if (expired) throw new Error("Alert relay stopped; " + expired + " pending deliveries expired without acknowledgement.",
+      {cause:error});
+    throw error;
   } finally { db.close(); }
 }
 
