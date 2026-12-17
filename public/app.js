@@ -1608,6 +1608,25 @@ function describeRequestWindow(data, filters) {
       availability > 0 && rounded === percent.format(0) ? "> " + rounded : rounded;
     result.push(el("p", rate + " non-5xx · " + totals.requests + " requests · " + totals.serverErrors + " HTTP 5xx", "request-window-rate"));
   }
+  if (filters.has("targetBps")) {
+    const { targetBps, status, budget } = data.objective ?? {};
+    if (targetBps !== Number(filters.get("targetBps"))) throw new Error();
+    const targetLabel = percent.format(targetBps / 10_000);
+    if (data.state !== "measured") {
+      if (status !== "unknown" || budget !== null) throw new Error();
+      result.push(el("p", targetLabel + " target not evaluated. Needs complete counts and at least one request.", "request-window-objective"));
+    } else {
+      const allowed = Math.floor(totals.requests * (10_000 - targetBps) / 10_000);
+      const used = totals.serverErrors;
+      const missed = used > allowed;
+      const remaining = Math.max(0, allowed - used), exceededBy = Math.max(0, used - allowed);
+      if (status !== (missed ? "missed" : "met") || budget?.allowed !== allowed || budget.used !== used ||
+          budget.remaining !== remaining || budget.exceededBy !== exceededBy) throw new Error();
+      result.push(el("strong", targetLabel + (missed ? " target missed" : " target met"), "request-window-objective"));
+      result.push(el("p", used + " of " + allowed + " allowed HTTP 5xx used · " +
+        (missed ? exceededBy + " over budget" : remaining + " remaining")));
+    }
+  }
   requestResult.replaceChildren(...result);
 }
 requestForm.addEventListener("input", clearRequestWindow);
@@ -1620,6 +1639,7 @@ requestForm.addEventListener("submit", async event => {
   const filters = new URLSearchParams(new FormData(requestForm));
   const end = filters.get("endUtc");
   filters.delete("endUtc");
+  if (!filters.get("targetBps")) filters.delete("targetBps");
   if (end) {
     const instant = Date.parse(end + "Z");
     if (!Number.isFinite(instant)) {

@@ -59,7 +59,13 @@ def check_request_window(api, auth, read, write, stage_reader):
     partial = get(method="PUT")
     assert partial["state"] == "incomplete" and partial["coverage"] == {"complete": 0, "partial": 1, "missing": 4}
     assert partial["totals"] is None and partial["availability"] is None
-    assert get(PREFIX + REQUEST_WINDOW, stage_reader)["state"] == "missing"
+    assert get(targetBps="9000")["objective"] == {
+        "targetBps": 9000, "status": "missed",
+        "budget": {"allowed": 10, "used": 15, "remaining": 0, "exceededBy": 5},
+    }
+    assert get(PREFIX + REQUEST_WINDOW, stage_reader, targetBps="9990")["objective"] == {
+        "targetBps": 9990, "status": "unknown", "reason": "missing", "budget": None,
+    }
     assert api.get(PREFIX + REQUEST_WINDOW, params=query, headers=auth(read)).status == 401
     return query
 
@@ -223,9 +229,11 @@ def main():
                     return section
 
                 stage_availability = select_window(page, "POST")
+                stage_availability.locator('[name="targetBps"]').select_option("9990")
                 with page.expect_request("**/env/staging/api/v1/request-window?*"):
                     stage_availability.get_by_role("button", name="Check availability").press("Enter")
                 expect(stage_availability.get_by_role("status")).to_contain_text("No data reported")
+                expect(stage_availability.get_by_role("status")).to_contain_text("99.9% target not evaluated")
                 assert stage_availability.locator(".request-window-rate").count() == 0
 
                 prod_page = browser.new_page(viewport={"width": 320, "height": 720}, locale="en-US",
@@ -238,6 +246,13 @@ def main():
                 button.press("Enter")
                 expect(status).to_contain_text("85% non-5xx")
                 expect(status).to_contain_text("5 complete · 0 partial · 0 missing")
+                assert availability.locator(".request-window-objective").count() == 0
+                availability.locator('[name="targetBps"]').select_option("9000")
+                expect(status).to_be_empty()
+                button.press("Enter")
+                expect(status).to_contain_text("90% target missed")
+                expect(status).to_contain_text("15 of 10 allowed HTTP 5xx used")
+                expect(status).to_contain_text("5 over budget")
                 audit(prod_page, "320px private request availability")
                 assert prod_page.evaluate("document.documentElement.scrollWidth === innerWidth")
                 for method, expected in [("GET", "Measured idle"), ("PUT", "Incomplete coverage"), ("DELETE", "No data reported")]:
@@ -245,7 +260,9 @@ def main():
                     expect(status).to_be_empty()
                     button.press("Enter")
                     expect(status).to_contain_text(expected)
+                    expect(status).to_contain_text("90% target not evaluated")
                     assert availability.locator(".request-window-rate").count() == 0
+                    assert "over budget" not in status.inner_text()
                 prod_page.set_viewport_size({"width": 1440, "height": 900})
                 audit(prod_page, "1440px private request availability")
                 browser.close()

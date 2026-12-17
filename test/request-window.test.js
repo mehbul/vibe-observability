@@ -84,8 +84,49 @@ test("real localhost HTTP reads availability with a reader only and uses an expl
     const body = await result.json();
     assert.equal(body.availability, 0.85);
     assert.deepEqual(body.totals, { requests: 100, serverErrors: 15, non5xx: 85 });
+    const evaluated = await fetch(path + "&targetBps=9990", { headers: { Authorization: "Bearer " + ws.read } });
+    assert.equal(evaluated.status, 200);
+    assert.deepEqual((await evaluated.json()).objective, {
+      targetBps: 9990, status: "missed", budget: { allowed: 0, used: 15, remaining: 0, exceededBy: 15 },
+    });
   } finally {
     await ws?.close();
     await rm(dir, { recursive: true, force: true });
   }
+});
+
+test("optional objective uses whole errors and never evaluates missing, idle or invalid data", () => {
+  const store = new Store(":memory:", { catalog, clock: () => clock });
+  const add = (...args) => store.execute(trafficPlan(bucket(...args), store, clock), true);
+  const plan = options => requestWindowPlan(params(options), store, clock);
+  const evaluate = options => store.execute(plan({ targetBps: "9990", ...options })).objective;
+  const unknown = reason => ({ targetBps: 9990, status: "unknown", reason, budget: null });
+  const objective = (status, allowed, used, remaining, exceededBy) =>
+    ({ targetBps: 9990, status, budget: { allowed, used, remaining, exceededBy } });
+  try {
+    assert.equal("objective" in store.execute(plan()), false);
+    assert.deepEqual(evaluate(), unknown("missing"));
+    add(-5, 500, 100, "partial");
+    assert.deepEqual(evaluate(), unknown("incomplete"));
+    for (let i = -5; i < 0; i++) {
+      add(i, 0, 0, "complete", { method: "GET" });
+      add(i, 200, i === -1 ? 1 : 0, "complete", { method: "PUT" });
+      add(i, i === -1 ? 199 : 200, i === -1 ? 1 : 0, "complete", { method: "DELETE" });
+      add(i, 1_000_000_000, 0, "complete", { method: "PATCH" });
+    }
+    assert.deepEqual(evaluate({ method: "GET" }), unknown("measured_zero"));
+    assert.deepEqual(evaluate({ method: "PUT" }), objective("met", 1, 1, 0, 0));
+    assert.deepEqual(evaluate({ method: "DELETE" }), objective("missed", 0, 1, 0, 1));
+    assert.deepEqual(evaluate({ method: "PATCH" }), objective("met", 5_000_000, 0, 5_000_000, 0));
+    assert.deepEqual(evaluate({ method: "PATCH", targetBps: "10000" }).budget,
+      { allowed: 0, used: 0, remaining: 0, exceededBy: 0 });
+    assert.deepEqual(evaluate({ end: iso(end - 8 * 86400000) }), unknown("retention"));
+    assert.deepEqual(plan({ targetBps: "9990" }).result([[{ minute: end - minute, coverage: "complete", requests: 1, errors: 2 }]]).objective,
+      unknown("invalid_bucket"));
+    for (const targetBps of ["", "8999", "10001", "09990", "99.9", "9e3", "9990\n", " 9990"])
+      assert.throws(() => plan({ targetBps }), { status: 400 });
+    const repeated = params({ targetBps: "9990" });
+    repeated.append("targetBps", "9990");
+    assert.throws(() => requestWindowPlan(repeated, store, clock), { status: 400 });
+  } finally { store.db.close(); }
 });

@@ -117,6 +117,11 @@
                 <option value="5">Last 5 minutes</option><option value="15">Last 15 minutes</option>
                 <option value="30">Last 30 minutes</option><option value="60">Last 60 minutes</option>
               </select></label>
+              <label>Availability target (optional)<select name="targetBps">
+                <option value="">No target</option><option value="9000">90%</option><option value="9500">95%</option>
+                <option value="9900">99%</option><option value="9990">99.9%</option><option value="9999">99.99%</option>
+                <option value="10000">100%</option>
+              </select></label>
               <label>End (UTC, optional)<input name="endUtc" type="datetime-local" step="60"></label>
               <button type="submit">Check availability</button>
             </form>
